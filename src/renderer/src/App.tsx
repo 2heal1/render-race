@@ -152,7 +152,7 @@ export const App: React.FC = () => {
     }
   }, [urlPool, slots, globalConfig, warmUpFirst])
 
-  // Subscribe to Main Process telemetry
+  // Subscribe to Main Process telemetry & external CLI bridge commands
   useEffect(() => {
     const unsubMetrics = window.renderRace.onSlotMetrics((m) => {
       setMetricsMap((prev) => ({ ...prev, [m.slotId]: m }))
@@ -163,10 +163,23 @@ export const App: React.FC = () => {
     const unsubState = window.renderRace.onRaceState((state) => {
       setRacePhase(state.phase)
     })
+    const unsubConfig = window.renderRace.onApplyExternalConfig((cfg) => {
+      setUrlPool(cfg.urlPool)
+      setSlots(cfg.slots)
+      setGlobalConfig(cfg.globalConfig)
+      setWarmUpFirst(Boolean(cfg.warmUpFirst))
+      setMetricsMap({})
+      setEditingHeaderSlotId(null)
+      setInspectingSlotId(null)
+      setShowNetworkPopover(false)
+      setShowStopPopover(false)
+      setShowAuthModal(false)
+    })
     return () => {
       unsubMetrics()
       unsubNet()
       unsubState()
+      unsubConfig()
     }
   }, [])
 

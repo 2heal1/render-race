@@ -626,4 +626,8 @@ export class SlotController implements NetworkTarget {
   getStatus(): SlotRunStatus {
     return this.metrics.status
   }
+
+  getMetrics(): SlotMetrics {
+    return { ...this.metrics }
+  }
 }

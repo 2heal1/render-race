@@ -1,16 +1,40 @@
 import { app, BrowserWindow, ipcMain, nativeTheme } from 'electron'
 import { join } from 'path'
 import type { StartRacePayload } from '../shared/types'
+import { ControlServer } from './ControlServer'
 import { RaceCoordinator } from './RaceCoordinator'
 
 // Keep all side-by-side Chromium viewports painting at full frame rate
-// even when the window is unfocused or partially occluded on macOS,
+// even when the window is unfocused, hidden, or partially occluded on macOS,
 // so FCP / LCP and MutationObserver timing stay 100% accurate.
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
 
+function getArgValue(prefix: string): string | undefined {
+  const found = process.argv.find((a) => a.startsWith(prefix))
+  return found ? found.slice(prefix.length) : undefined
+}
+
+const isHeadless = process.argv.includes('--headless')
+const customBridgeFile = getArgValue('--bridge-file=')
+const customUserDataDir = getArgValue('--user-data-dir=')
+
+if (customUserDataDir) {
+  app.setPath('userData', customUserDataDir)
+}
+
+if (isHeadless && process.platform === 'darwin' && app.dock) {
+  app.dock.hide()
+}
+
 let mainWindow: BrowserWindow | null = null
 const coordinator = new RaceCoordinator(() => mainWindow)
+const controlServer = new ControlServer({
+  coordinator,
+  getMainWindow: () => mainWindow,
+  headless: isHeadless,
+  bridgeFilePath: customBridgeFile
+})
 
 function getAdaptiveBg(): string {
   return nativeTheme.shouldUseDarkColors ? '#0f0f12' : '#fafafa'
@@ -18,17 +42,23 @@ function getAdaptiveBg(): string {
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 1460,
-    height: 920,
+    width: 1440,
+    height: 900,
     minWidth: 1024,
     minHeight: 680,
     show: false,
+    opacity: isHeadless ? 0 : 1,
+    focusable: !isHeadless,
+    skipTaskbar: isHeadless,
+    hasShadow: !isHeadless,
+    paintWhenInitiallyHidden: true,
     title: 'Render Race',
     backgroundColor: getAdaptiveBg(),
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    trafficLightPosition: process.platform === 'darwin' ? { x: 16, y: 15 } : undefined,
-    vibrancy: process.platform === 'darwin' ? 'under-window' : undefined,
-    visualEffectState: process.platform === 'darwin' ? 'followWindow' : undefined,
+    titleBarStyle: !isHeadless && process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    trafficLightPosition:
+      !isHeadless && process.platform === 'darwin' ? { x: 16, y: 15 } : undefined,
+    vibrancy: !isHeadless && process.platform === 'darwin' ? 'under-window' : undefined,
+    visualEffectState: !isHeadless && process.platform === 'darwin' ? 'followWindow' : undefined,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       webviewTag: true,
@@ -39,8 +69,22 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow?.show()
+  if (isHeadless) {
+    mainWindow.setIgnoreMouseEvents(true)
+    mainWindow.on('ready-to-show', () => {
+      // Allocate real compositor surface without stealing focus or appearing on screen
+      mainWindow?.showInactive()
+    })
+  } else {
+    mainWindow.on('ready-to-show', () => {
+      mainWindow?.show()
+    })
+  }
+
+  mainWindow.webContents.once('did-finish-load', () => {
+    void controlServer.start().catch((err) => {
+      console.error('[ControlServer] Failed to start:', err)
+    })
   })
 
   mainWindow.on('closed', () => {
@@ -105,19 +149,21 @@ app.whenReady().then(() => {
   createWindow()
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
+    if (!isHeadless && BrowserWindow.getAllWindows().length === 0) {
       createWindow()
     }
   })
 })
 
 app.on('window-all-closed', () => {
+  controlServer.close()
   coordinator.dispose()
-  if (process.platform !== 'darwin') {
+  if (isHeadless || process.platform !== 'darwin') {
     app.quit()
   }
 })
 
 app.on('before-quit', () => {
+  controlServer.close()
   coordinator.dispose()
 })

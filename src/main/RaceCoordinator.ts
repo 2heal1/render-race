@@ -1,25 +1,38 @@
 import { BrowserWindow, session, type CookiesSetDetails } from 'electron'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import type {
   LiveNetworkSample,
   RaceStateEvent,
+  RunSummaryResult,
   SlotConfig,
   SlotMetrics,
-  StartRacePayload
+  StartRacePayload,
+  VariantResultSummary
 } from '../shared/types'
 import { NetworkJitterEngine } from './NetworkJitterEngine'
 import { SlotController } from './SlotController'
 
 const AUTH_PARTITION = 'persist:render-race-auth-hub'
+const DATA_DIR = path.join(os.homedir(), '.render-race')
+export const LAST_RUN_FILE = path.join(DATA_DIR, 'last-run.json')
 
 export class RaceCoordinator {
   private controllers = new Map<string, SlotController>()
   private jitterEngine: NetworkJitterEngine
   private activeRunId = ''
+  private activePhase: RaceStateEvent['phase'] = 'idle'
+  private activePayload: StartRacePayload | null = null
   private activeSlotIds = new Set<string>()
   private completedSlotIds = new Set<string>()
   private raceTimeoutTimer: NodeJS.Timeout | null = null
   private authWindow: BrowserWindow | null = null
   private getMainWindow: () => BrowserWindow | null
+
+  private lastRunSummary: RunSummaryResult | null = null
+  private runCompletionWaiters = new Map<string, Array<(summary: RunSummaryResult) => void>>()
+  private slotRegisterListeners = new Set<() => void>()
 
   constructor(getMainWindow: () => BrowserWindow | null) {
     this.getMainWindow = getMainWindow
@@ -32,16 +45,20 @@ export class RaceCoordinator {
     const existing = this.controllers.get(slotId)
     if (existing) {
       existing.updateWebContentsId(webContentsId)
-      return { ok: true }
+    } else {
+      const ctrl = new SlotController(
+        slotId,
+        webContentsId,
+        partition,
+        (metrics) => this.sendToRenderer('race:slot-metrics', metrics),
+        (finishedSlotId, runId) => this.handleSlotStopped(finishedSlotId, runId)
+      )
+      this.controllers.set(slotId, ctrl)
     }
-    const ctrl = new SlotController(
-      slotId,
-      webContentsId,
-      partition,
-      (metrics) => this.sendToRenderer('race:slot-metrics', metrics),
-      (finishedSlotId, runId) => this.handleSlotStopped(finishedSlotId, runId)
-    )
-    this.controllers.set(slotId, ctrl)
+
+    for (const listener of this.slotRegisterListeners) {
+      listener()
+    }
     return { ok: true }
   }
 
@@ -51,6 +68,58 @@ export class RaceCoordinator {
       ctrl.dispose()
       this.controllers.delete(slotId)
     }
+  }
+
+  getPhase(): RaceStateEvent['phase'] {
+    return this.activePhase
+  }
+
+  getRegisteredSlotIds(): string[] {
+    const ids: string[] = []
+    for (const [id, ctrl] of this.controllers.entries()) {
+      if (ctrl.getWebContents()) ids.push(id)
+    }
+    return ids
+  }
+
+  getLastRunSummary(): RunSummaryResult | null {
+    if (this.lastRunSummary) return this.lastRunSummary
+    try {
+      if (fs.existsSync(LAST_RUN_FILE)) {
+        return JSON.parse(fs.readFileSync(LAST_RUN_FILE, 'utf8')) as RunSummaryResult
+      }
+    } catch {
+      // ignore corrupted file
+    }
+    return null
+  }
+
+  async waitForSlotsRegistered(slotIds: string[], timeoutMs = 8000): Promise<boolean> {
+    if (slotIds.length === 0) return true
+    const allReady = () =>
+      slotIds.every((id) => {
+        const ctrl = this.controllers.get(id)
+        return Boolean(ctrl && ctrl.getWebContents())
+      })
+
+    if (allReady()) return true
+
+    return new Promise<boolean>((resolve) => {
+      let done = false
+      const finish = (ok: boolean) => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        this.slotRegisterListeners.delete(check)
+        resolve(ok)
+      }
+      const check = () => {
+        if (allReady()) finish(true)
+      }
+      const timer = setTimeout(() => finish(allReady()), timeoutMs)
+      this.slotRegisterListeners.add(check)
+      check()
+    })
   }
 
   async clearAllCaches(slotIds: string[]): Promise<void> {
@@ -70,12 +139,42 @@ export class RaceCoordinator {
     this.controllers.get(slotId)?.openDevTools()
   }
 
+  async runAndWait(payload: StartRacePayload): Promise<RunSummaryResult> {
+    const { runId } = await this.startRace(payload)
+
+    if (this.activeSlotIds.size === 0) {
+      return {
+        ok: false,
+        runId,
+        timestamp: new Date().toISOString(),
+        winner: null,
+        winnerMs: null,
+        cache: payload.globalConfig.allowCache ? 'allowed' : 'disabled',
+        warmUpFirst: Boolean(payload.warmUpFirst),
+        network: payload.globalConfig.network,
+        stopCondition: payload.globalConfig.stopCondition,
+        results: []
+      }
+    }
+
+    if (this.lastRunSummary && this.lastRunSummary.runId === runId) {
+      return this.lastRunSummary
+    }
+
+    return new Promise<RunSummaryResult>((resolve) => {
+      const list = this.runCompletionWaiters.get(runId) || []
+      list.push(resolve)
+      this.runCompletionWaiters.set(runId, list)
+    })
+  }
+
   async startRace(payload: StartRacePayload): Promise<{ runId: string }> {
     this.clearTimers()
     this.jitterEngine.stop()
 
     const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
     this.activeRunId = runId
+    this.activePayload = payload
     this.activeSlotIds.clear()
     this.completedSlotIds.clear()
 
@@ -112,7 +211,6 @@ export class RaceCoordinator {
         )
       )
       await Promise.all(runnable.map((r) => r.ctrl.resetToBlank()))
-      // Abort if a newer race started during warmup
       if (this.activeRunId !== runId) return { runId }
 
       await Promise.all(
@@ -302,13 +400,129 @@ export class RaceCoordinator {
   private finishRace(runId: string): void {
     if (this.activeRunId !== runId) return
     this.clearTimers()
-    // Keep network emulation active for 1.5s if pages are still loading remaining assets, then stop jitter loop
+    this.emitRaceState({ runId, phase: 'completed' })
+
+    // Allow ~350ms for async CDP Network.loadingFinished / getResponseBody / DOM-size telemetry to settle
+    setTimeout(() => {
+      if (this.activeRunId !== runId) return
+      const summary = this.buildRunSummary(runId)
+      this.lastRunSummary = summary
+      this.persistLastRun(summary)
+
+      const waiters = this.runCompletionWaiters.get(runId)
+      if (waiters) {
+        this.runCompletionWaiters.delete(runId)
+        for (const resolve of waiters) resolve(summary)
+      }
+    }, 350)
+
+    // Keep network emulation briefly for trailing subresources, then stop jitter loop
     setTimeout(() => {
       if (this.activeRunId === runId) {
         this.jitterEngine.stop()
       }
     }, 1500)
-    this.emitRaceState({ runId, phase: 'completed' })
+  }
+
+  private buildRunSummary(runId: string): RunSummaryResult {
+    const payload = this.activePayload
+    const slots = (payload?.slots || []).filter((s) => s.enabled && s.url.trim())
+
+    let fastestMs: number | null = null
+    for (const slot of slots) {
+      const m = this.controllers.get(slot.id)?.getMetrics()
+      if (m?.status === 'stopped' && typeof m.stoppedAtMs === 'number') {
+        if (fastestMs === null || m.stoppedAtMs < fastestMs) {
+          fastestMs = m.stoppedAtMs
+        }
+      }
+    }
+
+    let winner: string | null = null
+    const results: VariantResultSummary[] = slots.map((slot) => {
+      const m = this.controllers.get(slot.id)?.getMetrics()
+      const stoppedAtMs = typeof m?.stoppedAtMs === 'number' ? m.stoppedAtMs : null
+      const isWinner =
+        m?.status === 'stopped' &&
+        stoppedAtMs !== null &&
+        fastestMs !== null &&
+        Math.abs(stoppedAtMs - fastestMs) < 0.5
+      if (isWinner && winner === null) {
+        winner = slot.name
+      }
+      const deltaMs =
+        m?.status === 'stopped' && stoppedAtMs !== null && fastestMs !== null
+          ? Math.round((stoppedAtMs - fastestMs) * 10) / 10
+          : null
+
+      const activeHeaders: Record<string, string> = {}
+      for (const h of slot.headers) {
+        if (h.enabled && h.key.trim()) {
+          activeHeaders[h.key.trim()] = h.value
+        }
+      }
+
+      return {
+        slotId: slot.id,
+        name: slot.name,
+        url: slot.url,
+        headers: activeHeaders,
+        headerScope: slot.headerScope,
+        status: m?.status ?? 'idle',
+        stoppedAtMs,
+        deltaMs,
+        isWinner,
+        stopReason: m?.stopReason ?? null,
+        errorMessage: m?.errorMessage ?? null,
+        ttfbMs: typeof m?.ttfbMs === 'number' ? m.ttfbMs : null,
+        fcpMs: typeof m?.fcpMs === 'number' ? m.fcpMs : null,
+        lcpMs: typeof m?.lcpMs === 'number' ? m.lcpMs : null,
+        dclMs: typeof m?.dclMs === 'number' ? m.dclMs : null,
+        loadMs: typeof m?.loadMs === 'number' ? m.loadMs : null,
+        htmlTransferBytes: m?.htmlTransferBytes ?? 0,
+        htmlRawBytes: m?.htmlRawBytes ?? 0,
+        domOuterHtmlBytes: typeof m?.domOuterHtmlBytes === 'number' ? m.domOuterHtmlBytes : null,
+        htmlEncoding: m?.htmlEncoding ?? null,
+        httpStatus: typeof m?.httpStatus === 'number' ? m.httpStatus : null,
+        httpProtocol: m?.httpProtocol ?? null,
+        fromCache: m?.fromCache ?? 'none',
+        requestHeaders: m?.requestHeaders,
+        responseHeaders: m?.responseHeaders
+      }
+    })
+
+    return {
+      ok: results.some((r) => r.status === 'stopped'),
+      runId,
+      timestamp: new Date().toISOString(),
+      winner,
+      winnerMs: fastestMs,
+      cache: payload?.globalConfig.allowCache ? 'allowed' : 'disabled',
+      warmUpFirst: Boolean(payload?.warmUpFirst),
+      network: payload?.globalConfig.network ?? {
+        preset: 'none',
+        latencyMs: 0,
+        downloadKbps: 0,
+        uploadKbps: 0,
+        jitterEnabled: false,
+        jitterPercent: 0,
+        jitterIntervalMs: 250
+      },
+      stopCondition: payload?.globalConfig.stopCondition ?? {
+        type: 'fcp',
+        timeoutMs: 30000
+      },
+      results
+    }
+  }
+
+  private persistLastRun(summary: RunSummaryResult): void {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true })
+      fs.writeFileSync(LAST_RUN_FILE, JSON.stringify(summary, null, 2), 'utf8')
+    } catch {
+      // ignore disk write errors
+    }
   }
 
   private clearTimers(): void {
@@ -346,6 +560,7 @@ export class RaceCoordinator {
   }
 
   private emitRaceState(state: RaceStateEvent): void {
+    this.activePhase = state.phase
     this.sendToRenderer('race:state', state)
   }
 

@@ -7,16 +7,18 @@
 <p align="center">
 <b>Race your headers, side by side.</b>
 <br/>
-A native Chromium desktop workbench for simultaneous multi-header rendering comparison, network jitter simulation, precision stop timers, and HTML payload inspection.
+A native Chromium desktop workbench and agent-friendly CLI for simultaneous multi-header rendering comparison, synchronized network jitter, precision stop timers, and HTML payload inspection.
 </p>
 
 ---
 
+Agent entry point: [Render Race Skill](./skills/render-race/SKILL.md)
+
 # Render Race
 
-Render Race is a **side-by-side Chromium rendering workbench** built for frontend and SSR engineers testing **same-URL canary / small-traffic headers, cache strategies, and first-screen optimizations**.
+Render Race is a **side-by-side Chromium rendering workbench** built for frontend engineers and coding agents testing **same-URL canary / small-traffic headers, cache strategies, and first-screen optimizations**.
 
-Instead of toggling request headers back and forth in a single tab—or guessing whether a streaming SSR change actually improved perceived paint speed—Render Race mounts multiple isolated Chromium viewports in one window, applies uniform cache and network conditions across all of them, and fires every URL on the same tick.
+Both the desktop GUI and the CLI run on the **exact same Electron + Chromium CDP engine**. Humans can watch parallel viewports render live at 60fps; coding agents can run headless comparisons in one command, capture screenshots, or pre-configure the GUI and hand control to a human to click Start.
 
 ![Render Race side-by-side demo](./assets/demo.gif)
 
@@ -30,17 +32,137 @@ Requires Node.js 20+ and `pnpm`.
 git clone https://github.com/2heal1/render-race.git
 cd render-race
 pnpm install
-pnpm dev
-```
-
-Build production artifacts:
-
-```bash
-pnpm typecheck
 pnpm build
 ```
 
+Launch the desktop GUI:
+
+```bash
+pnpm dev
+```
+
+Or run directly from the CLI (optionally link globally with `pnpm link --global` to use `render-race` anywhere):
+
+```bash
+./bin/render-race.mjs run \
+  --url https://example.com \
+  --variant "baseline" \
+  --variant "canary:x-tt-env=ppe_demo" \
+  --stop fcp \
+  --network 4g --jitter 35 \
+  --no-cache \
+  --json
+```
+
 > Render Race bundles its own full Chromium engine via Electron—no external Chrome installation or remote debugging flags are required.
+
+---
+
+## CLI & AI Agent Workflows
+
+The CLI is intentionally minimal (`run`, `prepare`, `screenshot`, `last`, `skill`) so everyday coding agents can operate it reliably on the first try without shell JSON-escaping errors. Every command supports `--json` and returns structured self-correcting error hints (`{ ok: false, code, message, hint }`).
+
+### 1. Silent Headless Comparison (Agent-Only)
+
+Spawns an isolated hidden Chromium instance (never disturbs an already-open GUI window), runs all variants simultaneously, prints deterministic JSON to `stdout`, and exits cleanly:
+
+```bash
+render-race run \
+  --url https://example.com/feed \
+  --variant "baseline" \
+  --variant "canary:x-tt-env=ppe_demo,x-use-ppe=1" \
+  --stop fcp \
+  --network 4g --jitter 35 \
+  --no-cache \
+  --json
+```
+
+Example JSON output:
+
+```json
+{
+  "ok": true,
+  "winner": "canary",
+  "winnerMs": 140,
+  "cache": "disabled",
+  "results": [
+    {
+      "name": "baseline",
+      "status": "stopped",
+      "stoppedAtMs": 476,
+      "deltaMs": 336,
+      "isWinner": false,
+      "ttfbMs": 429.9,
+      "fcpMs": 476,
+      "htmlTransferBytes": 482,
+      "htmlRawBytes": 14262,
+      "htmlEncoding": "gzip",
+      "httpStatus": 200
+    },
+    {
+      "name": "canary",
+      "status": "stopped",
+      "stoppedAtMs": 140,
+      "deltaMs": 0,
+      "isWinner": true,
+      "ttfbMs": 91.2,
+      "fcpMs": 140,
+      "htmlTransferBytes": 457,
+      "htmlRawBytes": 2762,
+      "htmlEncoding": "gzip",
+      "httpStatus": 200
+    }
+  ]
+}
+```
+
+### 2. Visual GUI Run & Screenshot Evidence
+
+Run visibly inside the GUI window (reusing an open window if one exists) and optionally capture a composited PNG screenshot—works in both `--ui` and headless modes:
+
+```bash
+render-race run \
+  --url https://example.com/feed \
+  --variant "baseline" \
+  --variant "canary:x-tt-env=ppe_demo" \
+  --stop "selector:.feed-card" \
+  --ui --screenshot /tmp/race.png \
+  --json
+```
+
+Because `--ui` keeps the window open by default, external screenshot or screen-recording tools can also capture the live window directly, or you can invoke:
+
+```bash
+render-race screenshot /tmp/current.png --json
+```
+
+### 3. Prepare GUI for Human Click-to-Run
+
+Have an agent populate all URLs, variant headers, cache settings, network jitter, and stop conditions inside the GUI **without starting the race**, handing the ready window straight to you to click **Start**:
+
+```bash
+render-race prepare \
+  --url https://example.com/feed \
+  --variant "baseline" \
+  --variant "canary:x-tt-env=ppe_demo" \
+  --stop fcp \
+  --network fast-3g --jitter 30 \
+  --no-cache \
+  --json
+```
+
+After you run the race in the GUI, results are automatically persisted to `~/.render-race/last-run.json` so your agent can inspect them directly without screenshots or OCR:
+
+```bash
+render-race last --json
+render-race last --include-headers --json
+```
+
+Install or point your coding agent to the bundled skill:
+
+```bash
+render-race skill
+```
 
 ---
 
@@ -66,54 +188,37 @@ Render Race solves this by giving each viewport its own **isolated Chromium Sess
 | Synchronized Network Jitter | Simulate `4G`, `Fast 3G`, `Slow 3G`, or custom RTT/bandwidth with dynamic `±%` jitter applied identically to every slot. | Shared `NetworkJitterEngine` broadcasting CDP `Network.emulateNetworkConditions` |
 | Precision Stop Timers | Watch live 60fps stopwatches and automatically freeze each container at exact in-page milestones (`FCP`, `LCP`, `TTFB`, `DCL`, `Load`, CSS Selector, or JS expression). | CDP `Page.addScriptToEvaluateOnNewDocument` + `Runtime.addBinding` (`PerformanceObserver` / `MutationObserver`) |
 | Three-Layer HTML Size Telemetry | Measure wire transfer size (compressed `br`/`gzip`), exact decoded response HTML size, and rendered DOM `outerHTML` size—plus live streaming growth. | CDP `Network.dataReceived`, `Network.loadingFinished`, and `Network.getResponseBody` |
+| CLI ⇄ GUI Control Bridge | Drive the open GUI (`prepare`, `run --ui`, `screenshot`) or execute isolated headless one-shot runs from coding agents. | Token-authenticated `127.0.0.1` HTTP bridge (`~/.render-race/bridge.json`) + `~/.render-race/last-run.json` |
 | Auth Cookie Sync & Native DevTools | Sign in once for protected/SSO pages and replicate cookies across all isolated slots; open full Chrome DevTools per container. | Dedicated `persist:render-race-auth-hub` login window + `webContents.openDevTools()` |
-
----
-
-## How It Works
-
-### Isolated Partitions & CORS-Safe Header Scope
-
-Every container runs inside `session.fromPartition('persist:slot-' + slotId)`. Even when two containers load the exact same URL with caching enabled, their HTTP caches, connection pools, cookies, and storage never leak into each other.
-
-Because injecting custom headers onto third-party CDN requests triggers CORS preflight failures, each slot defaults to **`same-site` scope**—injecting custom headers on the main document, subframes, and requests matching the target URL's registrable root domain, while leaving external static CDNs untouched. You can switch per container between `same-site`, `document-only`, and `all`.
-
-### Synchronized Network Jitter
-
-When dynamic jitter is enabled, `NetworkJitterEngine` generates a single correlated latency/bandwidth wave at the configured interval (e.g. every `250ms`) and broadcasts the exact same instantaneous `(latency, downloadThroughput, uploadThroughput)` tuple to all active containers in the same tick. Every lane experiences the exact same network dips and spikes.
-
-### Precision Stop Conditions & HTML Size
-
-Visual stopwatches tick at 60fps via `requestAnimationFrame` for immediate feedback, while final freeze times come from an in-page probe injected via CDP `Page.addScriptToEvaluateOnNewDocument` and reported over `Runtime.addBinding` (immune to page CSP policies).
-
-For the main document request (tracking redirects through to the final HTML response), Render Race reports:
-
-1. **Transfer Size (wire)** — actual compressed bytes over the network (`br` / `gzip` / `zstd`), or `0 B` with a cache badge (`disk` / `memory` / `sw`) on cache hits.
-2. **Raw HTML Size (decoded)** — exact uncompressed HTML document bytes streamed from the server.
-3. **DOM `outerHTML` Size** — serialized DOM size at the moment the stop condition triggers or on `load`.
 
 ---
 
 ## Architecture
 
 ```text
-src/
-├── shared/
-│   ├── types.ts                 # Shared IPC contracts, slot configs, and telemetry models
-│   └── presets.ts               # Network presets, stop conditions, and header templates
-├── main/
-│   ├── index.ts                 # Electron window lifecycle, macOS vibrancy, IPC handlers
-│   ├── RaceCoordinator.ts       # Simultaneous launch, warm-up orchestration, auth cookie sync
-│   ├── SlotController.ts        # Per-slot isolated partition, header filter, CDP HTML tracking
-│   ├── NetworkJitterEngine.ts   # Synchronized RTT/bandwidth jitter broadcaster
-│   └── probeBuilder.ts          # CSP-safe PerformanceObserver & MutationObserver probe
-├── preload/
-│   └── index.ts                 # Context-isolated IPC bridge (window.renderRace)
-└── renderer/
-    └── src/
-        ├── App.tsx              # Unified top bar, collapsible URL pool, responsive slot grid
-        ├── styles/jo-tokens.css # Dual-mode Zinc Light & deep charcoal Dark design tokens
-        └── components/          # RaceViewportCard, HeaderEditor, Network/Stop popovers, Inspector
+render-race/
+├── bin/
+│   └── render-race.mjs          # Zero-dependency CLI (run, prepare, screenshot, last, skill)
+├── skills/render-race/
+│   └── SKILL.md                 # Concise agent entry-point skill
+└── src/
+    ├── shared/
+    │   ├── types.ts             # Shared IPC contracts, slot configs, and RunSummaryResult schema
+    │   └── presets.ts           # Network presets, stop conditions, and header templates
+    ├── main/
+    │   ├── index.ts             # Electron window lifecycle (GUI & headless), IPC handlers
+    │   ├── ControlServer.ts     # Local token-authenticated HTTP bridge for CLI ⇄ GUI control
+    │   ├── RaceCoordinator.ts   # Simultaneous launch, warm-up, last-run persistence, cookie sync
+    │   ├── SlotController.ts    # Per-slot isolated partition, header filter, CDP HTML tracking
+    │   ├── NetworkJitterEngine.ts # Synchronized RTT/bandwidth jitter broadcaster
+    │   └── probeBuilder.ts      # CSP-safe PerformanceObserver & MutationObserver probe
+    ├── preload/
+    │   └── index.ts             # Context-isolated IPC bridge (window.renderRace)
+    └── renderer/
+        └── src/
+            ├── App.tsx          # Unified top bar, collapsible URL pool, responsive slot grid
+            ├── styles/jo-tokens.css # Dual-mode Zinc Light & deep charcoal Dark design tokens
+            └── components/      # RaceViewportCard, HeaderEditor, Network/Stop popovers, Inspector
 ```
 
 ---

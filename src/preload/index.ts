@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  ExternalConfigPayload,
   LiveNetworkSample,
   RaceStateEvent,
   RenderRaceApi,
@@ -42,6 +43,12 @@ const api: RenderRaceApi = {
     const listener = (_event: Electron.IpcRendererEvent, data: RaceStateEvent) => cb(data)
     ipcRenderer.on('race:state', listener)
     return () => ipcRenderer.removeListener('race:state', listener)
+  },
+
+  onApplyExternalConfig: (cb) => {
+    const listener = (_event: Electron.IpcRendererEvent, data: ExternalConfigPayload) => cb(data)
+    ipcRenderer.on('race:apply-external-config', listener)
+    return () => ipcRenderer.removeListener('race:apply-external-config', listener)
   }
 }
 

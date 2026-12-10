@@ -4,6 +4,9 @@
   "private": true,
   "description": "Side-by-side multi-header Chromium render race workbench",
   "main": "./out/main/index.js",
+  "bin": {
+    "render-race": "./bin/render-race.mjs"
+  },
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",

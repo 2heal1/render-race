@@ -61,6 +61,13 @@ export interface GlobalRaceConfig {
   viewportMode: ViewportMode
 }
 
+export interface ExternalConfigPayload {
+  urlPool: UrlItem[]
+  slots: SlotConfig[]
+  globalConfig: GlobalRaceConfig
+  warmUpFirst?: boolean
+}
+
 export type SlotRunStatus =
   | 'idle'
   | 'preparing'
@@ -92,6 +99,48 @@ export interface SlotMetrics {
   fromCache?: 'disk' | 'memory' | 'sw' | 'none'
   requestHeaders?: Record<string, string>
   responseHeaders?: Record<string, string>
+}
+
+export interface VariantResultSummary {
+  slotId: string
+  name: string
+  url: string
+  headers: Record<string, string>
+  headerScope: HeaderScope
+  status: SlotRunStatus
+  stoppedAtMs: number | null
+  deltaMs: number | null
+  isWinner: boolean
+  stopReason: string | null
+  errorMessage: string | null
+  ttfbMs: number | null
+  fcpMs: number | null
+  lcpMs: number | null
+  dclMs: number | null
+  loadMs: number | null
+  htmlTransferBytes: number
+  htmlRawBytes: number
+  domOuterHtmlBytes: number | null
+  htmlEncoding: string | null
+  httpStatus: number | null
+  httpProtocol: string | null
+  fromCache: 'disk' | 'memory' | 'sw' | 'none'
+  requestHeaders?: Record<string, string>
+  responseHeaders?: Record<string, string>
+}
+
+export interface RunSummaryResult {
+  ok: boolean
+  runId: string
+  timestamp: string
+  winner: string | null
+  winnerMs: number | null
+  cache: 'allowed' | 'disabled'
+  warmUpFirst: boolean
+  network: NetworkConfig
+  stopCondition: StopCondition
+  results: VariantResultSummary[]
+  screenshotPath?: string
 }
 
 export interface LiveNetworkSample {
@@ -134,4 +183,5 @@ export interface RenderRaceApi {
   onSlotMetrics: (cb: (metrics: SlotMetrics) => void) => () => void
   onNetworkSample: (cb: (sample: LiveNetworkSample) => void) => () => void
   onRaceState: (cb: (state: RaceStateEvent) => void) => () => void
+  onApplyExternalConfig: (cb: (config: ExternalConfigPayload) => void) => () => void
 }
