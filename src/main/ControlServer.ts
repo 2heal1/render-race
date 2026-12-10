@@ -174,7 +174,8 @@ export class ControlServer {
           stateImported = await this.opts.coordinator.importChromeProfile(
             body.chromeProfile,
             allUrls,
-            slotIds
+            slotIds,
+            body.refreshProfile
           )
         } else if (body.stateFilePath) {
           stateImported = await this.opts.coordinator.importStorageState(slotIds, body.stateFilePath)
@@ -223,7 +224,12 @@ export class ControlServer {
             ...config.slots.map((s) => s.url),
             ...config.urlPool.map((u) => u.url)
           ].filter(Boolean)
-          await this.opts.coordinator.importChromeProfile(config.chromeProfile, allUrls, slotIds)
+          await this.opts.coordinator.importChromeProfile(
+            config.chromeProfile,
+            allUrls,
+            slotIds,
+            config.refreshProfile
+          )
         } else if (config.stateFilePath) {
           await this.opts.coordinator.importStorageState(slotIds, config.stateFilePath)
         }

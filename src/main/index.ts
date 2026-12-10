@@ -156,8 +156,14 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(
     'race:import-chrome-profile',
-    async (_event, profile: string, targetUrls: string[], slotIds: string[]) => {
-      return coordinator.importChromeProfile(profile, targetUrls, slotIds)
+    async (
+      _event,
+      profile: string,
+      targetUrls: string[],
+      slotIds: string[],
+      forceRefresh?: boolean
+    ) => {
+      return coordinator.importChromeProfile(profile, targetUrls, slotIds, forceRefresh)
     }
   )
 

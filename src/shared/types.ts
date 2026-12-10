@@ -100,6 +100,7 @@ export interface ImportStateResult {
   localStorageCount: number
   profileName?: string
   profileDirectory?: string
+  fromCache?: boolean
 }
 
 export interface ChromeProfileInfo {
@@ -122,6 +123,7 @@ export interface ExternalConfigPayload {
   warmUpFirst?: boolean
   stateFilePath?: string
   chromeProfile?: string
+  refreshProfile?: boolean
 }
 
 export type SlotRunStatus =
@@ -241,7 +243,8 @@ export interface RenderRaceApi {
   importChromeProfile: (
     profile: string,
     targetUrls: string[],
-    slotIds: string[]
+    slotIds: string[],
+    forceRefresh?: boolean
   ) => Promise<ImportStateResult>
   clearAuthState: (slotIds: string[]) => Promise<void>
   onSlotMetrics: (cb: (metrics: SlotMetrics) => void) => () => void

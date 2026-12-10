@@ -32,8 +32,12 @@ const api: RenderRaceApi = {
 
   listChromeProfiles: () => ipcRenderer.invoke('race:list-chrome-profiles'),
 
-  importChromeProfile: (profile: string, targetUrls: string[], slotIds: string[]) =>
-    ipcRenderer.invoke('race:import-chrome-profile', profile, targetUrls, slotIds),
+  importChromeProfile: (
+    profile: string,
+    targetUrls: string[],
+    slotIds: string[],
+    forceRefresh?: boolean
+  ) => ipcRenderer.invoke('race:import-chrome-profile', profile, targetUrls, slotIds, forceRefresh),
 
   clearAuthState: (slotIds: string[]) => ipcRenderer.invoke('race:clear-auth-state', slotIds),
 

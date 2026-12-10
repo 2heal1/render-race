@@ -39,7 +39,8 @@ Common options (run & prepare):
                                       "mobile@https://m.example.com:x-env=1"
   --config <file.json>              Load slots & global config from a JSON file
   --state <storageState.json>       Inject cookies & localStorage (Playwright / Divebell format)
-  --chrome-profile <name|dir|auto>  Import auth state from a local Chrome profile (via divebell/bytedbrowser)
+  --chrome-profile <name|dir|auto>  Import auth state from a local Chrome profile (cached 24h)
+  --refresh-profile                 Bypass local profile cache and re-extract from Chrome
   --header-scope <scope>            same-site (default) | document-only | all
   --stop <condition>                fcp (default) | lcp | ttfb | dcl | load |
                                     selector:<css> | expr:<js>
@@ -225,7 +226,8 @@ function parseFlags(argv) {
     screenshotPath: null,
     configPath: null,
     stateFilePath: null,
-    chromeProfile: null
+    chromeProfile: null,
+    refreshProfile: false
   }
 
   const takeValue = (i, flag) => {
@@ -267,6 +269,8 @@ function parseFlags(argv) {
       opts.stateFilePath = takeValue(i++, arg)
     } else if (arg === '--chrome-profile') {
       opts.chromeProfile = takeValue(i++, arg)
+    } else if (arg === '--refresh-profile') {
+      opts.refreshProfile = true
     } else if (arg === '--header-scope') {
       opts.headerScope = takeValue(i++, arg)
     } else if (arg === '--stop') {
@@ -377,6 +381,7 @@ function buildConfigPayload(urls, variants, opts) {
       warmUpFirst: Boolean(raw.warmUpFirst ?? opts.warmUpFirst),
       stateFilePath: validateStateFilePath(opts.stateFilePath || raw.stateFile),
       chromeProfile: opts.chromeProfile || raw.chromeProfile || undefined,
+      refreshProfile: Boolean(opts.refreshProfile || raw.refreshProfile),
       globalConfig: {
         allowCache: Boolean(raw.allowCache ?? opts.allowCache),
         viewportMode: raw.viewportMode || (opts.mobile ? 'mobile' : 'auto'),
@@ -479,6 +484,7 @@ function buildConfigPayload(urls, variants, opts) {
     warmUpFirst: opts.warmUpFirst,
     stateFilePath: validateStateFilePath(opts.stateFilePath),
     chromeProfile: opts.chromeProfile || undefined,
+    refreshProfile: opts.refreshProfile,
     globalConfig: {
       allowCache: opts.allowCache,
       viewportMode: opts.mobile ? 'mobile' : 'auto',

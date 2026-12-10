@@ -433,16 +433,20 @@ export class RaceCoordinator {
   async importChromeProfile(
     profile: string,
     targetUrls: string[],
-    slotIds: string[]
+    slotIds: string[],
+    forceRefresh?: boolean
   ): Promise<ImportStateResult> {
-    const extracted = await extractStorageStateFromChromeProfile(profile, targetUrls)
+    const extracted = await extractStorageStateFromChromeProfile(profile, targetUrls, {
+      forceRefresh
+    })
     try {
       const imported = await this.importStorageState(slotIds, extracted.stateFilePath)
       return {
         ...imported,
         filePath: undefined,
         profileName: extracted.profile.name,
-        profileDirectory: extracted.profile.directory
+        profileDirectory: extracted.profile.directory,
+        fromCache: extracted.fromCache
       }
     } finally {
       extracted.cleanup()

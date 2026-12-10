@@ -77,24 +77,24 @@ export const AuthSyncModal: React.FC<Props> = ({
     }
   }, [authState.chromeProfile])
 
-  const handleApplyChromeProfile = async (profileDir?: string) => {
-    const targetProfile = profileDir || selectedProfile
-    if (!targetProfile) return
+  const handleApplyChromeProfile = async (forceRefresh = false) => {
+    if (!selectedProfile) return
     setErrorMsg(null)
     setImportRes(null)
     setWindowSyncRes(null)
     setImportingChrome(true)
     try {
       const res = await window.renderRace.importChromeProfile(
-        targetProfile,
+        selectedProfile,
         uniqueUrls.length > 0 ? uniqueUrls : [primaryUrl],
-        slotIds
+        slotIds,
+        forceRefresh
       )
       setImportRes(res)
       onChangeAuthState({
         mode: 'chrome-profile',
-        chromeProfile: res.profileDirectory || targetProfile,
-        chromeProfileName: res.profileName || targetProfile,
+        chromeProfile: res.profileDirectory || selectedProfile,
+        chromeProfileName: res.profileName || selectedProfile,
         cookieCount: res.cookieCount,
         localStorageCount: res.localStorageCount
       })
@@ -204,19 +204,22 @@ export const AuthSyncModal: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Section 1: Local Chrome Profile Picker */}
+        {/* Section 1: Single-Select Local Chrome Profile Dropdown */}
         <div
           className="mt-4 rounded-[14px] p-3"
           style={{
             backgroundColor: 'var(--surface-pill)',
-            border: '1px solid var(--border-hairline)'
+            border:
+              authState.mode === 'chrome-profile'
+                ? '1px solid var(--status-success)'
+                : '1px solid var(--border-hairline)'
           }}
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <Globe className="h-3.5 w-3.5" style={{ color: 'var(--text-secondary)' }} />
               <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-                本机 Chrome Profile
+                选择本机 Chrome Profile
               </span>
               {discovery?.extractor && (
                 <span
@@ -230,26 +233,9 @@ export const AuthSyncModal: React.FC<Props> = ({
                 </span>
               )}
             </div>
-
-            <button
-              type="button"
-              disabled={!canApplyChrome}
-              onClick={() => void handleApplyChromeProfile()}
-              className="jo-pill-btn shrink-0 px-3 py-1 text-[11px] font-medium"
-              style={{
-                backgroundColor: canApplyChrome ? 'var(--action-primary)' : 'var(--surface-hover)',
-                color: canApplyChrome ? 'var(--action-on-primary)' : 'var(--text-muted)'
-              }}
-            >
-              {importingChrome ? (
-                <>
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  <span>提取中…</span>
-                </>
-              ) : (
-                <span>应用到全部容器</span>
-              )}
-            </button>
+            <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+              24h 本地缓存复用
+            </span>
           </div>
 
           {loadingProfiles ? (
@@ -262,50 +248,58 @@ export const AuthSyncModal: React.FC<Props> = ({
               未检测到本机 Chrome Profile 目录
             </div>
           ) : (
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {profiles.map((p) => {
-                const active = selectedProfile === p.directory
-                const isApplied =
-                  authState.mode === 'chrome-profile' && authState.chromeProfile === p.directory
-                return (
-                  <button
-                    key={p.directory}
-                    type="button"
-                    onClick={() => setSelectedProfile(p.directory)}
-                    title={p.userName ? `${p.directory} · ${p.userName}` : p.directory}
-                    className="jo-pill-btn px-2.5 py-1 text-[11px] font-medium"
-                    style={{
-                      backgroundColor: active ? 'var(--surface-selected)' : 'var(--surface-canvas)',
-                      color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-                      border: isApplied
-                        ? '1px solid var(--status-success)'
-                        : active
-                          ? '1px solid var(--border-strong)'
-                          : '1px solid var(--border-hairline)'
-                    }}
-                  >
-                    {isApplied && (
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: 'var(--status-success)' }}
-                      />
-                    )}
-                    <span>{p.name}</span>
-                    <span className="font-mono text-[10px] opacity-60">{p.directory}</span>
-                    {p.isLastUsed && (
-                      <span
-                        className="rounded-full px-1.5 text-[9px] font-semibold"
-                        style={{
-                          backgroundColor: 'var(--status-success-bg)',
-                          color: 'var(--status-success)'
-                        }}
-                      >
-                        最近
-                      </span>
-                    )}
-                  </button>
-                )
-              })}
+            <div className="mt-2.5 flex items-center gap-2">
+              <div className="jo-input-shell flex min-w-0 flex-1 items-center px-2.5 py-1.5">
+                <select
+                  value={selectedProfile}
+                  onChange={(e) => setSelectedProfile(e.target.value)}
+                  aria-label="选择本机 Chrome Profile"
+                  className="jo-bare-input w-full cursor-pointer text-[12px] font-medium"
+                >
+                  {profiles.map((p) => (
+                    <option key={p.directory} value={p.directory}>
+                      {p.name} ({p.directory}
+                      {p.isLastUsed ? ' · 最近' : ''}
+                      {p.userName ? ` · ${p.userName}` : ''})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                type="button"
+                disabled={!canApplyChrome}
+                onClick={() => void handleApplyChromeProfile(false)}
+                className="jo-pill-btn shrink-0 px-3.5 py-1.5 text-[12px] font-medium"
+                style={{
+                  backgroundColor: canApplyChrome ? 'var(--action-primary)' : 'var(--surface-hover)',
+                  color: canApplyChrome ? 'var(--action-on-primary)' : 'var(--text-muted)'
+                }}
+              >
+                {importingChrome ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>同步中…</span>
+                  </>
+                ) : (
+                  <span>应用</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={!canApplyChrome}
+                onClick={() => void handleApplyChromeProfile(true)}
+                aria-label="跳过缓存强制重新从 Chrome 提取"
+                title="跳过本地缓存，强制重新从 Chrome 提取最新登录态"
+                className="jo-btn-icon h-8 w-8 shrink-0"
+                style={{
+                  backgroundColor: 'var(--surface-canvas)',
+                  border: '1px solid var(--border-hairline)'
+                }}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${importingChrome ? 'animate-spin' : ''}`} />
+              </button>
             </div>
           )}
 
@@ -399,7 +393,7 @@ export const AuthSyncModal: React.FC<Props> = ({
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
             <div className="min-w-0 font-medium">
               {importRes.profileName
-                ? `已将 Chrome「${importRes.profileName}」应用到全部容器：`
+                ? `已应用 Chrome「${importRes.profileName}」${importRes.fromCache ? '（命中本地缓存）' : ''}：`
                 : '已应用到全部容器：'}
               {importRes.cookieCount} 条 Cookie · {importRes.localStorageCount} 条 localStorage
             </div>

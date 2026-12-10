@@ -1,4 +1,5 @@
 import { execFile } from 'child_process'
+import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -6,6 +7,8 @@ import { promisify } from 'util'
 import type { ChromeProfileInfo, ChromeProfilesDiscovery } from '../shared/types'
 
 const execFileAsync = promisify(execFile)
+const PROFILE_CACHE_DIR = path.join(os.homedir(), '.render-race', 'profile-cache')
+const PROFILE_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000 // 24 hours
 
 export function resolveChromeUserDataDir(): string | null {
   const home = os.homedir()
@@ -182,24 +185,29 @@ export function discoverChromeProfiles(): ChromeProfilesDiscovery {
   }
 }
 
+function getProfileCachePath(profileDirectory: string, origins: string[]): string {
+  const safeDir = profileDirectory.replace(/[^a-zA-Z0-9_-]/g, '_')
+  const keyHash = crypto
+    .createHash('sha256')
+    .update(origins.slice().sort().join('|'))
+    .digest('hex')
+    .slice(0, 12)
+  return path.join(PROFILE_CACHE_DIR, `${safeDir}-${keyHash}.json`)
+}
+
 export async function extractStorageStateFromChromeProfile(
   profileQuery: string,
-  targetUrls: string[]
+  targetUrls: string[],
+  options?: { forceRefresh?: boolean }
 ): Promise<{
   stateFilePath: string
   profile: ChromeProfileInfo
+  fromCache: boolean
   cleanup: () => void
 }> {
   const discovery = discoverChromeProfiles()
   if (discovery.profiles.length === 0) {
     throw new Error('未在当前机器检测到 Chrome Profile 目录')
-  }
-
-  const extractor = findProfileExtractorBinary()
-  if (!extractor) {
-    throw new Error(
-      '未检测到 divebell 或 bytedbrowser CLI，无法直接读取 Chrome 加密 Profile（请安装 divebell 或改用 storageState.json 导入）'
-    )
   }
 
   const q = profileQuery.trim()
@@ -240,6 +248,37 @@ export async function extractStorageStateFromChromeProfile(
 
   const primaryUrl = normalizedList[0] || 'https://example.com'
   const extraUrls = normalizedList.slice(1)
+  const originList = Array.from(seenOrigins)
+  if (originList.length === 0) {
+    originList.push('https://example.com')
+  }
+
+  const cachePath = getProfileCachePath(selected.directory, originList)
+
+  // Fast path: reuse cached storageState if available and fresh
+  if (!options?.forceRefresh && fs.existsSync(cachePath)) {
+    try {
+      const stat = fs.statSync(cachePath)
+      if (Date.now() - stat.mtimeMs <= PROFILE_CACHE_MAX_AGE_MS && stat.size > 2) {
+        JSON.parse(fs.readFileSync(cachePath, 'utf8'))
+        return {
+          stateFilePath: cachePath,
+          profile: selected,
+          fromCache: true,
+          cleanup: () => {}
+        }
+      }
+    } catch {
+      // Cache corrupted; fall through to fresh extraction
+    }
+  }
+
+  const extractor = findProfileExtractorBinary()
+  if (!extractor) {
+    throw new Error(
+      '未检测到 divebell 或 bytedbrowser CLI，无法直接读取 Chrome 加密 Profile（请安装 divebell 或改用 storageState.json 导入）'
+    )
+  }
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-race-chrome-sync-'))
   const stateFilePath = path.join(tmpDir, 'state.json')
@@ -281,9 +320,19 @@ export async function extractStorageStateFromChromeProfile(
       throw new Error('未能从 Chrome Profile 导出登录态文件')
     }
 
+    // Persist cache (0600 permissions) for instant <50ms reuse next time
+    try {
+      fs.mkdirSync(PROFILE_CACHE_DIR, { recursive: true, mode: 0o700 })
+      const content = fs.readFileSync(stateFilePath, 'utf8')
+      fs.writeFileSync(cachePath, content, { mode: 0o600 })
+    } catch {
+      // Non-fatal if cache write fails
+    }
+
     return {
       stateFilePath,
       profile: selected,
+      fromCache: false,
       cleanup: () => {
         try {
           fs.rmSync(tmpDir, { recursive: true, force: true })
