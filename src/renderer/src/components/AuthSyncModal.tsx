@@ -38,7 +38,7 @@ export const AuthSyncModal: React.FC<Props> = ({
   )
   const [loadingProfiles, setLoadingProfiles] = useState(true)
 
-  const [importingChrome, setImportingChrome] = useState(false)
+  const [chromeAction, setChromeAction] = useState<'idle' | 'apply' | 'refresh'>('idle')
   const [importingFile, setImportingFile] = useState(false)
   const [syncingWindow, setSyncingWindow] = useState(false)
   const [clearing, setClearing] = useState(false)
@@ -53,6 +53,7 @@ export const AuthSyncModal: React.FC<Props> = ({
 
   const uniqueUrls = Array.from(new Set(allUrls.filter(Boolean)))
   const primaryUrl = uniqueUrls[0] || 'https://example.com'
+  const isBusy = chromeAction !== 'idle' || importingFile || syncingWindow || clearing
 
   useEffect(() => {
     let active = true
@@ -88,7 +89,7 @@ export const AuthSyncModal: React.FC<Props> = ({
       return
     }
 
-    setImportingChrome(true)
+    setChromeAction(forceRefresh ? 'refresh' : 'apply')
     try {
       const res = await window.renderRace.importChromeProfile(
         selectedProfile,
@@ -108,7 +109,7 @@ export const AuthSyncModal: React.FC<Props> = ({
       const e = err as { message?: string }
       setErrorMsg(e?.message || '从 Chrome Profile 导入失败')
     } finally {
-      setImportingChrome(false)
+      setChromeAction('idle')
     }
   }
 
@@ -180,17 +181,18 @@ export const AuthSyncModal: React.FC<Props> = ({
   const profiles = discovery?.profiles || []
   const hasExtractor = Boolean(discovery?.extractor)
   const canApplySelection =
-    !importingChrome &&
-    !clearing &&
+    !isBusy &&
     slotIds.length > 0 &&
     (!selectedProfile || hasExtractor)
-  const canForceRefresh = !importingChrome && !clearing && hasExtractor && Boolean(selectedProfile) && slotIds.length > 0
+  const canForceRefresh = !isBusy && hasExtractor && Boolean(selectedProfile) && slotIds.length > 0
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center pt-16 p-4"
       style={{ backgroundColor: 'var(--glass-backdrop)', backdropFilter: 'blur(4px)' }}
-      onClick={onClose}
+      onClick={() => {
+        if (!isBusy) onClose()
+      }}
     >
       <div
         className="jo-glass-popover jo-pop-in w-full max-w-[490px] p-5"
@@ -212,6 +214,7 @@ export const AuthSyncModal: React.FC<Props> = ({
           <button
             type="button"
             aria-label="关闭"
+            disabled={isBusy}
             onClick={onClose}
             className="jo-btn-icon h-7 w-7 shrink-0"
           >
@@ -267,9 +270,10 @@ export const AuthSyncModal: React.FC<Props> = ({
               <div className="jo-input-shell flex min-w-0 flex-1 items-center px-2.5 py-1.5">
                 <select
                   value={selectedProfile}
+                  disabled={isBusy}
                   onChange={(e) => setSelectedProfile(e.target.value)}
                   aria-label="选择本机 Chrome Profile"
-                  className="jo-bare-input w-full cursor-pointer text-[12px] font-medium"
+                  className="jo-bare-input w-full cursor-pointer text-[12px] font-medium disabled:opacity-50"
                 >
                   <option value="">无 Profile（匿名环境）</option>
                   {profiles.map((p) => (
@@ -292,7 +296,7 @@ export const AuthSyncModal: React.FC<Props> = ({
                   color: canApplySelection ? 'var(--action-on-primary)' : 'var(--text-muted)'
                 }}
               >
-                {importingChrome || clearing ? (
+                {chromeAction === 'apply' || clearing ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     <span>{clearing ? '重置中…' : '同步中…'}</span>
@@ -314,7 +318,7 @@ export const AuthSyncModal: React.FC<Props> = ({
                   border: '1px solid var(--border-hairline)'
                 }}
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${importingChrome ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`h-3.5 w-3.5 ${chromeAction === 'refresh' ? 'animate-spin' : ''}`} />
               </button>
             </div>
           )}
@@ -349,13 +353,14 @@ export const AuthSyncModal: React.FC<Props> = ({
           </div>
           <button
             type="button"
-            disabled={importingFile || slotIds.length === 0}
+            disabled={isBusy || slotIds.length === 0}
             onClick={handleImportStateFile}
             className="jo-pill-btn shrink-0 px-3 py-1 text-[11px] font-medium"
             style={{
               backgroundColor: 'var(--surface-selected)',
-              color: 'var(--text-primary)',
-              border: '1px solid var(--border-control)'
+              color: isBusy ? 'var(--text-muted)' : 'var(--text-primary)',
+              border: '1px solid var(--border-control)',
+              opacity: isBusy ? 0.55 : 1
             }}
           >
             <FileJson className="h-3.5 w-3.5" />
@@ -370,12 +375,14 @@ export const AuthSyncModal: React.FC<Props> = ({
         >
           <button
             type="button"
+            disabled={isBusy}
             onClick={handleOpenLogin}
             className="jo-pill-btn flex-1 py-1.5 text-[11px] font-medium"
             style={{
               backgroundColor: 'var(--surface-pill)',
               color: 'var(--text-secondary)',
-              border: '1px solid var(--border-hairline)'
+              border: '1px solid var(--border-hairline)',
+              opacity: isBusy ? 0.5 : 1
             }}
           >
             <ExternalLink className="h-3.5 w-3.5" />
@@ -383,13 +390,14 @@ export const AuthSyncModal: React.FC<Props> = ({
           </button>
           <button
             type="button"
-            disabled={syncingWindow || slotIds.length === 0}
+            disabled={isBusy || slotIds.length === 0}
             onClick={handleSyncWindow}
             className="jo-pill-btn flex-1 py-1.5 text-[11px] font-medium"
             style={{
               backgroundColor: 'var(--surface-pill)',
               color: 'var(--text-secondary)',
-              border: '1px solid var(--border-hairline)'
+              border: '1px solid var(--border-hairline)',
+              opacity: isBusy ? 0.5 : 1
             }}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${syncingWindow ? 'animate-spin' : ''}`} />
@@ -465,7 +473,7 @@ export const AuthSyncModal: React.FC<Props> = ({
         >
           <button
             type="button"
-            disabled={clearing || importingChrome}
+            disabled={isBusy}
             onClick={() => void handleClearAuth()}
             title="清空所有容器的 Cookie 和 localStorage，恢复无登录态匿名环境"
             className="jo-pill-btn px-3 py-1.5 text-[11px] font-medium"
@@ -474,7 +482,8 @@ export const AuthSyncModal: React.FC<Props> = ({
                 authState.mode !== 'none' ? 'var(--status-danger-bg)' : 'var(--surface-pill)',
               color:
                 authState.mode !== 'none' ? 'var(--status-danger)' : 'var(--text-secondary)',
-              border: '1px solid var(--border-hairline)'
+              border: '1px solid var(--border-hairline)',
+              opacity: isBusy ? 0.5 : 1
             }}
           >
             <Trash2 className="h-3 w-3" />
@@ -483,11 +492,12 @@ export const AuthSyncModal: React.FC<Props> = ({
 
           <button
             type="button"
+            disabled={isBusy}
             onClick={onClose}
             className="jo-pill-btn px-4 py-1.5 text-[12px] font-medium"
             style={{
-              backgroundColor: 'var(--action-primary)',
-              color: 'var(--action-on-primary)'
+              backgroundColor: isBusy ? 'var(--surface-pill)' : 'var(--action-primary)',
+              color: isBusy ? 'var(--text-muted)' : 'var(--action-on-primary)'
             }}
           >
             完成
