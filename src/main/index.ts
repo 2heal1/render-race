@@ -142,6 +142,13 @@ function registerIpcHandlers(): void {
       return coordinator.syncAuthCookies(targetUrl, slotIds)
     }
   )
+
+  ipcMain.handle(
+    'race:import-storage-state',
+    async (_event, slotIds: string[], filePath?: string) => {
+      return coordinator.importStorageState(slotIds, filePath)
+    }
+  )
 }
 
 app.whenReady().then(() => {

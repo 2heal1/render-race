@@ -54,6 +54,8 @@ export class SlotController implements NetworkTarget {
   private attached = false
   private mainFrameId: string | null = null
   private probeScriptId: string | null = null
+  private stateScriptId: string | null = null
+  private localStorageInitScript: string | null = null
 
   // Per-run state
   private currentRunId = ''
@@ -94,7 +96,12 @@ export class SlotController implements NetworkTarget {
       this.attached = false
       this.mainFrameId = null
       this.probeScriptId = null
+      this.stateScriptId = null
     }
+  }
+
+  setLocalStorageInitScript(script: string | null): void {
+    this.localStorageInitScript = script
   }
 
   async ensureAttached(): Promise<boolean> {
@@ -118,6 +125,7 @@ export class SlotController implements NetworkTarget {
       wc.debugger.on('detach', () => {
         this.attached = false
         this.probeScriptId = null
+        this.stateScriptId = null
       })
 
       await wc.debugger.sendCommand('Network.enable', {
@@ -289,7 +297,26 @@ export class SlotController implements NetworkTarget {
       cacheDisabled: options.isWarmUp ? false : !globalConfig.allowCache
     })
 
-    // 3. Refresh probe script for timed run
+    // 3. Refresh optional storageState localStorage init script (runs before page scripts)
+    if (this.stateScriptId) {
+      try {
+        await wc.debugger.sendCommand('Page.removeScriptToEvaluateOnNewDocument', {
+          identifier: this.stateScriptId
+        })
+      } catch {
+        // ignore
+      }
+      this.stateScriptId = null
+    }
+
+    if (this.localStorageInitScript) {
+      const stateRes = (await wc.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', {
+        source: this.localStorageInitScript
+      })) as { identifier?: string }
+      this.stateScriptId = stateRes?.identifier ?? null
+    }
+
+    // 4. Refresh probe script for timed run
     if (this.probeScriptId) {
       try {
         await wc.debugger.sendCommand('Page.removeScriptToEvaluateOnNewDocument', {

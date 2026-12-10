@@ -27,6 +27,9 @@ const api: RenderRaceApi = {
   syncAuthCookies: (targetUrl: string, slotIds: string[]) =>
     ipcRenderer.invoke('race:sync-auth-cookies', targetUrl, slotIds),
 
+  importStorageState: (slotIds: string[], filePath?: string) =>
+    ipcRenderer.invoke('race:import-storage-state', slotIds, filePath),
+
   onSlotMetrics: (cb) => {
     const listener = (_event: Electron.IpcRendererEvent, data: SlotMetrics) => cb(data)
     ipcRenderer.on('race:slot-metrics', listener)

@@ -158,6 +158,21 @@ render-race last --json
 render-race last --include-headers --json
 ```
 
+### 4. Authenticated Pages & Warm Cache Runs
+
+Pass any standard Playwright / Divebell `storageState.json` (containing `cookies` and `origins[].localStorage`) via `--state`—or import it from the GUI key icon—to authenticate every isolated container before navigation. Combine with `--cache --warmup` to measure warm-cache performance cleanly:
+
+```bash
+render-race run \
+  --state ./login-state.json \
+  --url https://app.example.com/dashboard \
+  --variant "baseline" \
+  --variant "canary:x-tt-env=ppe_demo" \
+  --cache --warmup \
+  --stop fcp \
+  --json
+```
+
 Install or point your coding agent to the bundled skill:
 
 ```bash
@@ -189,7 +204,7 @@ Render Race solves this by giving each viewport its own **isolated Chromium Sess
 | Precision Stop Timers | Watch live 60fps stopwatches and automatically freeze each container at exact in-page milestones (`FCP`, `LCP`, `TTFB`, `DCL`, `Load`, CSS Selector, or JS expression). | CDP `Page.addScriptToEvaluateOnNewDocument` + `Runtime.addBinding` (`PerformanceObserver` / `MutationObserver`) |
 | Three-Layer HTML Size Telemetry | Measure wire transfer size (compressed `br`/`gzip`), exact decoded response HTML size, and rendered DOM `outerHTML` size—plus live streaming growth. | CDP `Network.dataReceived`, `Network.loadingFinished`, and `Network.getResponseBody` |
 | CLI ⇄ GUI Control Bridge | Drive the open GUI (`prepare`, `run --ui`, `screenshot`) or execute isolated headless one-shot runs from coding agents. | Token-authenticated `127.0.0.1` HTTP bridge (`~/.render-race/bridge.json`) + `~/.render-race/last-run.json` |
-| Auth Cookie Sync & Native DevTools | Sign in once for protected/SSO pages and replicate cookies across all isolated slots; open full Chrome DevTools per container. | Dedicated `persist:render-race-auth-hub` login window + `webContents.openDevTools()` |
+| Auth State Import & Native DevTools | Import standard Playwright / Divebell `storageState.json` (`cookies` + `localStorage`) via `--state` or GUI, or sign in once with the built-in login window; open full Chrome DevTools per container. | `storageState.ts` (`session.cookies.set` + pre-document `localStorage` injection), `persist:render-race-auth-hub`, `webContents.openDevTools()` |
 
 ---
 
@@ -208,7 +223,8 @@ render-race/
     ├── main/
     │   ├── index.ts             # Electron window lifecycle (GUI & headless), IPC handlers
     │   ├── ControlServer.ts     # Local token-authenticated HTTP bridge for CLI ⇄ GUI control
-    │   ├── RaceCoordinator.ts   # Simultaneous launch, warm-up, last-run persistence, cookie sync
+    │   ├── RaceCoordinator.ts   # Simultaneous launch, warm-up, last-run persistence, auth state
+    │   ├── storageState.ts      # Playwright / Divebell storageState.json cookie & localStorage loader
     │   ├── SlotController.ts    # Per-slot isolated partition, header filter, CDP HTML tracking
     │   ├── NetworkJitterEngine.ts # Synchronized RTT/bandwidth jitter broadcaster
     │   └── probeBuilder.ts      # CSP-safe PerformanceObserver & MutationObserver probe

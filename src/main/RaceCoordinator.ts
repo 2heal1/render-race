@@ -1,8 +1,9 @@
-import { BrowserWindow, session, type CookiesSetDetails } from 'electron'
+import { BrowserWindow, dialog, session, type CookiesSetDetails } from 'electron'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import type {
+  ImportStateResult,
   LiveNetworkSample,
   RaceStateEvent,
   RunSummaryResult,
@@ -13,6 +14,12 @@ import type {
 } from '../shared/types'
 import { NetworkJitterEngine } from './NetworkJitterEngine'
 import { SlotController } from './SlotController'
+import {
+  applyCookiesToSlotSessions,
+  buildLocalStorageInitScript,
+  loadStorageStateFile,
+  toImportStateResult
+} from './storageState'
 
 const AUTH_PARTITION = 'persist:render-race-auth-hub'
 const DATA_DIR = path.join(os.homedir(), '.render-race')
@@ -31,6 +38,7 @@ export class RaceCoordinator {
   private getMainWindow: () => BrowserWindow | null
 
   private lastRunSummary: RunSummaryResult | null = null
+  private activeLocalStorageScript: string | null = null
   private runCompletionWaiters = new Map<string, Array<(summary: RunSummaryResult) => void>>()
   private slotRegisterListeners = new Set<() => void>()
 
@@ -53,6 +61,9 @@ export class RaceCoordinator {
         (metrics) => this.sendToRenderer('race:slot-metrics', metrics),
         (finishedSlotId, runId) => this.handleSlotStopped(finishedSlotId, runId)
       )
+      if (this.activeLocalStorageScript) {
+        ctrl.setLocalStorageInitScript(this.activeLocalStorageScript)
+      }
       this.controllers.set(slotId, ctrl)
     }
 
@@ -375,6 +386,33 @@ export class RaceCoordinator {
       syncedCount: effectiveCookies.length,
       domains: Array.from(domainSet).slice(0, 12)
     }
+  }
+
+  async importStorageState(slotIds: string[], filePath?: string): Promise<ImportStateResult> {
+    let targetPath = filePath
+    if (!targetPath) {
+      const parent = this.getMainWindow()
+      const res = await dialog.showOpenDialog(parent ?? undefined as unknown as BrowserWindow, {
+        title: '选择登录态文件 (storageState.json)',
+        properties: ['openFile'],
+        filters: [{ name: 'JSON Storage State', extensions: ['json'] }]
+      })
+      if (res.canceled || res.filePaths.length === 0) {
+        return { canceled: true, cookieCount: 0, originCount: 0, localStorageCount: 0 }
+      }
+      targetPath = res.filePaths[0]
+    }
+
+    const parsed = loadStorageStateFile(targetPath)
+    const appliedCookies = await applyCookiesToSlotSessions(parsed.cookies, slotIds)
+    const lsScript = buildLocalStorageInitScript(parsed.originLocalStorage)
+
+    this.activeLocalStorageScript = lsScript
+    for (const ctrl of this.controllers.values()) {
+      ctrl.setLocalStorageInitScript(lsScript)
+    }
+
+    return toImportStateResult(parsed, appliedCookies)
   }
 
   dispose(): void {

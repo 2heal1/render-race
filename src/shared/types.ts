@@ -61,11 +61,42 @@ export interface GlobalRaceConfig {
   viewportMode: ViewportMode
 }
 
+export interface StorageStateCookie {
+  name: string
+  value: string
+  domain: string
+  path?: string
+  expires?: number
+  expirationDate?: number
+  httpOnly?: boolean
+  secure?: boolean
+  sameSite?: string
+}
+
+export interface StorageStateOrigin {
+  origin: string
+  localStorage?: Array<{ name: string; value: string }>
+}
+
+export interface StorageStateFile {
+  cookies?: StorageStateCookie[]
+  origins?: StorageStateOrigin[]
+}
+
+export interface ImportStateResult {
+  canceled?: boolean
+  filePath?: string
+  cookieCount: number
+  originCount: number
+  localStorageCount: number
+}
+
 export interface ExternalConfigPayload {
   urlPool: UrlItem[]
   slots: SlotConfig[]
   globalConfig: GlobalRaceConfig
   warmUpFirst?: boolean
+  stateFilePath?: string
 }
 
 export type SlotRunStatus =
@@ -180,6 +211,7 @@ export interface RenderRaceApi {
     targetUrl: string,
     slotIds: string[]
   ) => Promise<{ syncedCount: number; domains: string[] }>
+  importStorageState: (slotIds: string[], filePath?: string) => Promise<ImportStateResult>
   onSlotMetrics: (cb: (metrics: SlotMetrics) => void) => () => void
   onNetworkSample: (cb: (sample: LiveNetworkSample) => void) => () => void
   onRaceState: (cb: (state: RaceStateEvent) => void) => () => void

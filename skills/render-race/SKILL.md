@@ -75,12 +75,13 @@ render-race last --include-headers --json
 ## Key Flags
 
 - `--variant "<name>[:Key=Val,Key2=Val2]"` — repeatable; add `@https://...` before `:` to bind a variant to a different URL.
+- `--state <storageState.json>` — inject cookies and `localStorage` from a Playwright / Divebell / bytedbrowser `storageState` JSON file into all isolated slots.
 - `--stop` — `fcp` (default), `lcp`, `ttfb`, `dcl`, `load`, `selector:<css>`, or `expr:<js>`.
 - `--network` — `none`, `4g`, `fast-3g`, `slow-3g`; add `--jitter <percent>` for synchronized fluctuation.
-- `--no-cache` (default) or `--cache` (optionally with `--warmup`).
+- `--no-cache` (default) or `--cache` (add `--warmup` to populate each variant's cache once before the timed race).
 - `--header-scope` — `same-site` (default, prevents CDN CORS errors), `document-only`, or `all`.
 
 ## Reading Results & Troubleshooting
 
 - Compare `winner`, `results[].stoppedAtMs`, `results[].deltaMs`, `results[].htmlTransferBytes` (compressed wire size), and `results[].htmlRawBytes` (uncompressed HTML size).
-- If `httpStatus` is `302`/`401` or redirected to a login page, run `render-race prepare ...` and ask the user to sign in using the GUI Auth Sync button (key icon), then re-run.
+- For authenticated pages, pass `--state <storageState.json>` (compatible with Playwright / Divebell saved states). If no state file is available and `httpStatus` redirects to a login page, run `render-race prepare ...` and ask the user to sign in or import a state file via the GUI key icon, then re-run.

@@ -37,6 +37,7 @@ Common options (run & prepare):
                                       "canary:x-tt-env=ppe_demo,x-use-ppe=1"
                                       "mobile@https://m.example.com:x-env=1"
   --config <file.json>              Load slots & global config from a JSON file
+  --state <storageState.json>       Inject cookies & localStorage (Playwright / bytedbrowser format)
   --header-scope <scope>            same-site (default) | document-only | all
   --stop <condition>                fcp (default) | lcp | ttfb | dcl | load |
                                     selector:<css> | expr:<js>
@@ -220,7 +221,8 @@ function parseFlags(argv) {
     jitterPercent: null,
     jitterIntervalMs: 250,
     screenshotPath: null,
-    configPath: null
+    configPath: null,
+    stateFilePath: null
   }
 
   const takeValue = (i, flag) => {
@@ -258,6 +260,8 @@ function parseFlags(argv) {
       variants.push(takeValue(i++, arg))
     } else if (arg === '--config') {
       opts.configPath = takeValue(i++, arg)
+    } else if (arg === '--state') {
+      opts.stateFilePath = takeValue(i++, arg)
     } else if (arg === '--header-scope') {
       opts.headerScope = takeValue(i++, arg)
     } else if (arg === '--stop') {
@@ -286,6 +290,31 @@ function parseFlags(argv) {
   }
 
   return { positional, urls, variants, opts }
+}
+
+function validateStateFilePath(rawPath) {
+  if (!rawPath) return undefined
+  const resolved = path.resolve(rawPath)
+  if (!fs.existsSync(resolved)) {
+    throw new CliError(
+      'STATE_FILE_NOT_FOUND',
+      `Storage state file not found: ${resolved}`,
+      'Pass a valid Playwright / bytedbrowser storageState JSON file via --state <path>'
+    )
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'))
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Root must be a JSON object')
+    }
+  } catch (err) {
+    throw new CliError(
+      'INVALID_STATE_FILE',
+      `Invalid JSON in --state file: ${err?.message || resolved}`,
+      'Expected standard storageState JSON with { "cookies": [...], "origins": [...] }'
+    )
+  }
+  return resolved
 }
 
 function buildConfigPayload(urls, variants, opts) {
@@ -341,6 +370,7 @@ function buildConfigPayload(urls, variants, opts) {
       urlPool: Array.from(urlMap.values()),
       slots,
       warmUpFirst: Boolean(raw.warmUpFirst ?? opts.warmUpFirst),
+      stateFilePath: validateStateFilePath(opts.stateFilePath || raw.stateFile),
       globalConfig: {
         allowCache: Boolean(raw.allowCache ?? opts.allowCache),
         viewportMode: raw.viewportMode || (opts.mobile ? 'mobile' : 'auto'),
@@ -441,6 +471,7 @@ function buildConfigPayload(urls, variants, opts) {
     urlPool: Array.from(urlMap.values()),
     slots,
     warmUpFirst: opts.warmUpFirst,
+    stateFilePath: validateStateFilePath(opts.stateFilePath),
     globalConfig: {
       allowCache: opts.allowCache,
       viewportMode: opts.mobile ? 'mobile' : 'auto',

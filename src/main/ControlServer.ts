@@ -156,12 +156,18 @@ export class ControlServer {
       if (method === 'POST' && urlPath === '/prepare') {
         const body = (await readJsonBody(req)) as unknown as ExternalConfigPayload
         const ready = await this.applyConfigToWindow(body, true)
+        let stateImported: unknown = undefined
+        if (body.stateFilePath) {
+          const slotIds = body.slots.filter((s) => s.enabled).map((s) => s.id)
+          stateImported = await this.opts.coordinator.importStorageState(slotIds, body.stateFilePath)
+        }
         sendJson(res, 200, {
           ok: true,
           mode: 'gui-ready',
           allSlotsRegistered: ready,
           slotCount: body.slots.length,
-          slots: body.slots.map((s) => ({ id: s.id, name: s.name, url: s.url }))
+          slots: body.slots.map((s) => ({ id: s.id, name: s.name, url: s.url })),
+          ...(stateImported ? { stateImported } : {})
         })
         return
       }
@@ -191,6 +197,11 @@ export class ControlServer {
             message: 'Timed out waiting for Chromium viewport slots to mount'
           })
           return
+        }
+
+        if (config.stateFilePath) {
+          const slotIds = config.slots.filter((s) => s.enabled).map((s) => s.id)
+          await this.opts.coordinator.importStorageState(slotIds, config.stateFilePath)
         }
 
         const rawSummary = await this.opts.coordinator.runAndWait({
