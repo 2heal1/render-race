@@ -1,5 +1,4 @@
 import { execFile } from 'child_process'
-import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -185,14 +184,27 @@ export function discoverChromeProfiles(): ChromeProfilesDiscovery {
   }
 }
 
-function getProfileCachePath(profileDirectory: string, origins: string[]): string {
+function getProfileCachePath(profileDirectory: string): string {
   const safeDir = profileDirectory.replace(/[^a-zA-Z0-9_-]/g, '_')
-  const keyHash = crypto
-    .createHash('sha256')
-    .update(origins.slice().sort().join('|'))
-    .digest('hex')
-    .slice(0, 12)
-  return path.join(PROFILE_CACHE_DIR, `${safeDir}-${keyHash}.json`)
+  return path.join(PROFILE_CACHE_DIR, `${safeDir}.json`)
+}
+
+function extractCliErrorMessage(err: unknown): string {
+  const e = err as { stdout?: string; stderr?: string; message?: string }
+  for (const stream of [e?.stdout, e?.stderr]) {
+    if (!stream) continue
+    const idx = stream.lastIndexOf('{')
+    if (idx >= 0) {
+      try {
+        const parsed = JSON.parse(stream.slice(idx)) as { message?: string; error?: { message?: string } }
+        const msg = parsed?.message || parsed?.error?.message
+        if (msg) return msg
+      } catch {
+        // ignore non-JSON output
+      }
+    }
+  }
+  return e?.message || 'Chrome Profile 提取失败'
 }
 
 export async function extractStorageStateFromChromeProfile(
@@ -228,35 +240,32 @@ export async function extractStorageStateFromChromeProfile(
     throw new Error(`未找到匹配的 Chrome Profile "${profileQuery}"，可用: ${available}`)
   }
 
-  // Normalize and deduplicate URLs across all slots/pool so auth applies to every URL
+  // Pick the first real user URL (skip default example.com if real target URLs exist)
   const rawUrlList = Array.isArray(targetUrls) ? targetUrls : [targetUrls]
-  const normalizedList: string[] = []
-  const seenOrigins = new Set<string>()
+  const validUrls: string[] = []
   for (const raw of rawUrlList) {
     const trimmed = String(raw || '').trim()
     if (!trimmed) continue
     const norm = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
     try {
-      const origin = new URL(norm).origin
-      if (!seenOrigins.has(origin)) {
-        seenOrigins.add(origin)
-        normalizedList.push(norm)
-      }
+      new URL(norm)
+      validUrls.push(norm)
     } catch {
       // ignore invalid URL
     }
   }
+  const nonExampleUrl = validUrls.find((u) => {
+    try {
+      return new URL(u).hostname !== 'example.com'
+    } catch {
+      return false
+    }
+  })
+  const primaryUrl = nonExampleUrl || validUrls[0] || 'https://example.com/'
 
-  const primaryUrl = normalizedList[0] || 'https://example.com'
-  const extraUrls = normalizedList.slice(1)
-  const originList = Array.from(seenOrigins)
-  if (originList.length === 0) {
-    originList.push('https://example.com')
-  }
+  const cachePath = getProfileCachePath(selected.directory)
 
-  const cachePath = getProfileCachePath(selected.directory, originList)
-
-  // Fast path: reuse cached storageState if available and fresh
+  // Fast path: reuse cached storageState if available and fresh (works across all URLs for this profile)
   if (!options?.forceRefresh && fs.existsSync(cachePath)) {
     try {
       const stat = fs.statSync(cachePath)
@@ -286,12 +295,16 @@ export async function extractStorageStateFromChromeProfile(
   const env = { ...process.env, PATH: extractor.pathEnv }
 
   const runCli = async (args: string[], timeoutMs = 30000) => {
-    await execFileAsync(extractor.binPath, args, {
-      cwd: tmpDir,
-      env,
-      timeout: timeoutMs,
-      maxBuffer: 10 * 1024 * 1024
-    })
+    try {
+      await execFileAsync(extractor.binPath, args, {
+        cwd: tmpDir,
+        env,
+        timeout: timeoutMs,
+        maxBuffer: 10 * 1024 * 1024
+      })
+    } catch (err) {
+      throw new Error(extractCliErrorMessage(err))
+    }
   }
 
   try {
@@ -311,17 +324,14 @@ export async function extractStorageStateFromChromeProfile(
       35000
     )
 
-    const saveArgs = ['state', 'save', stateFilePath, '--url', primaryUrl]
-    for (const extra of extraUrls) {
-      saveArgs.push('--include-url', extra)
-    }
-    await runCli(saveArgs, 20000)
+    // Save full profile session state (avoids upstream --include-url bug and preserves cross-domain SSO cookies)
+    await runCli(['state', 'save', stateFilePath], 25000)
 
     if (!fs.existsSync(stateFilePath)) {
       throw new Error('未能从 Chrome Profile 导出登录态文件')
     }
 
-    // Persist cache (0600 permissions) for instant <50ms reuse next time
+    // Persist cache (0600 permissions) for instant reuse across all URLs
     try {
       fs.mkdirSync(PROFILE_CACHE_DIR, { recursive: true, mode: 0o700 })
       const content = fs.readFileSync(stateFilePath, 'utf8')

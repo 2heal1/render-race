@@ -78,62 +78,77 @@ export async function applyCookiesToSlotSessions(
 ): Promise<number> {
   if (cookies.length === 0 || slotIds.length === 0) return 0
 
-  let appliedUnique = 0
-  const appliedKeys = new Set<string>()
+  const nowSec = Date.now() / 1000
+  const prepared: Array<{ dedupKey: string; details: CookiesSetDetails }> = []
 
-  for (const slotId of slotIds) {
-    const slotSession = session.fromPartition(`persist:slot-${slotId}`)
-    for (const c of cookies) {
-      const rawDomain = c.domain.trim()
-      const isDomainCookie = rawDomain.startsWith('.')
-      const cleanDomain = rawDomain.replace(/^\./, '')
-      if (!cleanDomain) continue
+  for (const c of cookies) {
+    const rawDomain = c.domain.trim()
+    const isDomainCookie = rawDomain.startsWith('.')
+    const cleanDomain = rawDomain.replace(/^\./, '')
+    if (!cleanDomain) continue
 
-      const isHostPrefix = c.name.startsWith('__Host-')
-      const secure = Boolean(c.secure || isHostPrefix || c.name.startsWith('__Secure-'))
-      const scheme = secure ? 'https' : 'http'
-      const cookiePath = isHostPrefix ? '/' : c.path || '/'
-      const url = `${scheme}://${cleanDomain}${cookiePath}`
-
-      const details: CookiesSetDetails = {
-        url,
-        name: c.name,
-        value: String(c.value ?? ''),
-        path: cookiePath,
-        secure,
-        httpOnly: Boolean(c.httpOnly),
-        sameSite: mapSameSite(c.sameSite)
-      }
-
-      // Preserve host-only cookies (especially __Host-*) by omitting `domain` when not leading-dot
-      if (isDomainCookie && !isHostPrefix) {
-        details.domain = rawDomain
-      }
-
-      const exp =
-        typeof c.expires === 'number'
-          ? c.expires
-          : typeof c.expirationDate === 'number'
-            ? c.expirationDate
-            : undefined
-      if (typeof exp === 'number' && Number.isFinite(exp) && exp > 0) {
-        details.expirationDate = exp
-      }
-
-      try {
-        await slotSession.cookies.set(details)
-        const dedupKey = `${rawDomain}|${cookiePath}|${c.name}`
-        if (!appliedKeys.has(dedupKey)) {
-          appliedKeys.add(dedupKey)
-          appliedUnique += 1
-        }
-      } catch {
-        // Ignore individual cookies rejected by Chromium security constraints
-      }
+    const exp =
+      typeof c.expires === 'number'
+        ? c.expires
+        : typeof c.expirationDate === 'number'
+          ? c.expirationDate
+          : undefined
+    // Skip already-expired cookies
+    if (typeof exp === 'number' && Number.isFinite(exp) && exp > 0 && exp < nowSec) {
+      continue
     }
+
+    const isHostPrefix = c.name.startsWith('__Host-')
+    const secure = Boolean(c.secure || isHostPrefix || c.name.startsWith('__Secure-'))
+    const scheme = secure ? 'https' : 'http'
+    const cookiePath = isHostPrefix ? '/' : c.path || '/'
+    const url = `${scheme}://${cleanDomain}${cookiePath}`
+
+    const details: CookiesSetDetails = {
+      url,
+      name: c.name,
+      value: String(c.value ?? ''),
+      path: cookiePath,
+      secure,
+      httpOnly: Boolean(c.httpOnly),
+      sameSite: mapSameSite(c.sameSite)
+    }
+
+    // Preserve host-only cookies (especially __Host-*) by omitting `domain` when not leading-dot
+    if (isDomainCookie && !isHostPrefix) {
+      details.domain = rawDomain
+    }
+
+    if (typeof exp === 'number' && Number.isFinite(exp) && exp > 0) {
+      details.expirationDate = exp
+    }
+
+    prepared.push({ dedupKey: `${rawDomain}|${cookiePath}|${c.name}`, details })
   }
 
-  return appliedUnique
+  const appliedKeys = new Set<string>()
+  const BATCH_SIZE = 64
+
+  await Promise.all(
+    slotIds.map(async (slotId) => {
+      const slotSession = session.fromPartition(`persist:slot-${slotId}`)
+      for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
+        const batch = prepared.slice(i, i + BATCH_SIZE)
+        await Promise.all(
+          batch.map(async ({ dedupKey, details }) => {
+            try {
+              await slotSession.cookies.set(details)
+              appliedKeys.add(dedupKey)
+            } catch {
+              // Ignore individual cookies rejected by Chromium security constraints
+            }
+          })
+        )
+      }
+    })
+  )
+
+  return appliedKeys.size
 }
 
 export function buildLocalStorageInitScript(
