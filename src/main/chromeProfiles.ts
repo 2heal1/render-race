@@ -197,7 +197,7 @@ function getProfileCachePath(profileDirectory: string, origins: string[]): strin
 
 export async function extractStorageStateFromChromeProfile(
   profileQuery: string,
-  targetUrls: string[],
+  targetUrls: string | string[],
   options?: { forceRefresh?: boolean }
 ): Promise<{
   stateFilePath: string
@@ -229,9 +229,10 @@ export async function extractStorageStateFromChromeProfile(
   }
 
   // Normalize and deduplicate URLs across all slots/pool so auth applies to every URL
+  const rawUrlList = Array.isArray(targetUrls) ? targetUrls : [targetUrls]
   const normalizedList: string[] = []
   const seenOrigins = new Set<string>()
-  for (const raw of targetUrls) {
+  for (const raw of rawUrlList) {
     const trimmed = String(raw || '').trim()
     if (!trimmed) continue
     const norm = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
