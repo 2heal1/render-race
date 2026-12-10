@@ -30,6 +30,11 @@ const api: RenderRaceApi = {
   importStorageState: (slotIds: string[], filePath?: string) =>
     ipcRenderer.invoke('race:import-storage-state', slotIds, filePath),
 
+  listChromeProfiles: () => ipcRenderer.invoke('race:list-chrome-profiles'),
+
+  importChromeProfile: (profile: string, targetUrl: string, slotIds: string[]) =>
+    ipcRenderer.invoke('race:import-chrome-profile', profile, targetUrl, slotIds),
+
   onSlotMetrics: (cb) => {
     const listener = (_event: Electron.IpcRendererEvent, data: SlotMetrics) => cb(data)
     ipcRenderer.on('race:slot-metrics', listener)

@@ -89,6 +89,21 @@ export interface ImportStateResult {
   cookieCount: number
   originCount: number
   localStorageCount: number
+  profileName?: string
+  profileDirectory?: string
+}
+
+export interface ChromeProfileInfo {
+  directory: string
+  name: string
+  userName?: string
+  isLastUsed: boolean
+}
+
+export interface ChromeProfilesDiscovery {
+  profiles: ChromeProfileInfo[]
+  extractor: string | null
+  chromeUserDataDir: string | null
 }
 
 export interface ExternalConfigPayload {
@@ -97,6 +112,7 @@ export interface ExternalConfigPayload {
   globalConfig: GlobalRaceConfig
   warmUpFirst?: boolean
   stateFilePath?: string
+  chromeProfile?: string
 }
 
 export type SlotRunStatus =
@@ -212,6 +228,12 @@ export interface RenderRaceApi {
     slotIds: string[]
   ) => Promise<{ syncedCount: number; domains: string[] }>
   importStorageState: (slotIds: string[], filePath?: string) => Promise<ImportStateResult>
+  listChromeProfiles: () => Promise<ChromeProfilesDiscovery>
+  importChromeProfile: (
+    profile: string,
+    targetUrl: string,
+    slotIds: string[]
+  ) => Promise<ImportStateResult>
   onSlotMetrics: (cb: (metrics: SlotMetrics) => void) => () => void
   onNetworkSample: (cb: (sample: LiveNetworkSample) => void) => () => void
   onRaceState: (cb: (state: RaceStateEvent) => void) => () => void

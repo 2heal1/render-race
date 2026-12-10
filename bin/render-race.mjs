@@ -28,6 +28,7 @@ Usage:
   render-race prepare [options]     Configure the GUI with slots & settings, wait for user to click Start
   render-race screenshot [path]     Capture PNG screenshot of the currently open GUI window
   render-race last [options]        Read the latest completed race result (from GUI or CLI)
+  render-race profiles [--json]     Discover local Chrome profiles available for auth import
   render-race skill                 Print the absolute path to the bundled agent SKILL.md
 
 Common options (run & prepare):
@@ -37,7 +38,8 @@ Common options (run & prepare):
                                       "canary:x-tt-env=ppe_demo,x-use-ppe=1"
                                       "mobile@https://m.example.com:x-env=1"
   --config <file.json>              Load slots & global config from a JSON file
-  --state <storageState.json>       Inject cookies & localStorage (Playwright / bytedbrowser format)
+  --state <storageState.json>       Inject cookies & localStorage (Playwright / Divebell format)
+  --chrome-profile <name|dir|auto>  Import auth state from a local Chrome profile (via divebell/bytedbrowser)
   --header-scope <scope>            same-site (default) | document-only | all
   --stop <condition>                fcp (default) | lcp | ttfb | dcl | load |
                                     selector:<css> | expr:<js>
@@ -222,7 +224,8 @@ function parseFlags(argv) {
     jitterIntervalMs: 250,
     screenshotPath: null,
     configPath: null,
-    stateFilePath: null
+    stateFilePath: null,
+    chromeProfile: null
   }
 
   const takeValue = (i, flag) => {
@@ -262,6 +265,8 @@ function parseFlags(argv) {
       opts.configPath = takeValue(i++, arg)
     } else if (arg === '--state') {
       opts.stateFilePath = takeValue(i++, arg)
+    } else if (arg === '--chrome-profile') {
+      opts.chromeProfile = takeValue(i++, arg)
     } else if (arg === '--header-scope') {
       opts.headerScope = takeValue(i++, arg)
     } else if (arg === '--stop') {
@@ -371,6 +376,7 @@ function buildConfigPayload(urls, variants, opts) {
       slots,
       warmUpFirst: Boolean(raw.warmUpFirst ?? opts.warmUpFirst),
       stateFilePath: validateStateFilePath(opts.stateFilePath || raw.stateFile),
+      chromeProfile: opts.chromeProfile || raw.chromeProfile || undefined,
       globalConfig: {
         allowCache: Boolean(raw.allowCache ?? opts.allowCache),
         viewportMode: raw.viewportMode || (opts.mobile ? 'mobile' : 'auto'),
@@ -472,6 +478,7 @@ function buildConfigPayload(urls, variants, opts) {
     slots,
     warmUpFirst: opts.warmUpFirst,
     stateFilePath: validateStateFilePath(opts.stateFilePath),
+    chromeProfile: opts.chromeProfile || undefined,
     globalConfig: {
       allowCache: opts.allowCache,
       viewportMode: opts.mobile ? 'mobile' : 'auto',
@@ -614,7 +621,7 @@ async function cmdPrepare(urls, variants, opts) {
     bridge = await waitForBridge(DEFAULT_BRIDGE_FILE)
   }
 
-  const res = await bridgePost(bridge, '/prepare', config, 20000)
+  const res = await bridgePost(bridge, '/prepare', config, config.chromeProfile ? 65000 : 20000)
   if (opts.json) {
     console.log(JSON.stringify(res, null, 2))
   } else {
@@ -733,6 +740,58 @@ async function cmdScreenshot(positional, opts) {
   }
 }
 
+function discoverLocalChromeProfiles() {
+  const home = os.homedir()
+  let userDataDir = null
+  if (process.platform === 'darwin') {
+    userDataDir = path.join(home, 'Library', 'Application Support', 'Google', 'Chrome')
+  } else if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+    userDataDir = path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'User Data')
+  } else {
+    const xdg = process.env.XDG_CONFIG_HOME || path.join(home, '.config')
+    userDataDir = path.join(xdg, 'google-chrome')
+  }
+
+  const profiles = []
+  if (userDataDir && fs.existsSync(path.join(userDataDir, 'Local State'))) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(userDataDir, 'Local State'), 'utf8'))
+      const lastUsed = raw?.profile?.last_used || ''
+      const infoCache = raw?.profile?.info_cache || {}
+      for (const [directory, meta] of Object.entries(infoCache)) {
+        if (!meta || typeof meta !== 'object') continue
+        const fullDir = path.join(userDataDir, directory)
+        if (!fs.existsSync(fullDir)) continue
+        profiles.push({
+          directory,
+          name: meta.name || meta.gaia_name || directory,
+          userName: meta.user_name || undefined,
+          isLastUsed: directory === lastUsed,
+          activeTime: typeof meta.active_time === 'number' ? meta.active_time : -Infinity
+        })
+      }
+      profiles.sort((a, b) => (a.isLastUsed !== b.isLastUsed ? (a.isLastUsed ? -1 : 1) : b.activeTime - a.activeTime))
+    } catch {}
+  }
+
+  return profiles.map(({ activeTime: _at, ...p }) => p)
+}
+
+function cmdProfiles(opts) {
+  const profiles = discoverLocalChromeProfiles()
+  if (opts.json) {
+    console.log(JSON.stringify({ ok: true, profiles }, null, 2))
+    return
+  }
+  if (profiles.length === 0) {
+    console.log('No local Chrome profiles found.')
+    return
+  }
+  for (const p of profiles) {
+    console.log(`  - ${p.directory}: ${p.name}${p.userName ? ` (${p.userName})` : ''}${p.isLastUsed ? ' [last-used]' : ''}`)
+  }
+}
+
 function cmdLast(opts) {
   if (!fs.existsSync(LAST_RUN_FILE)) {
     throw new CliError(
@@ -797,10 +856,15 @@ async function main() {
     return
   }
 
+  if (cmd === 'profiles') {
+    cmdProfiles(opts)
+    return
+  }
+
   throw new CliError(
     'UNKNOWN_COMMAND',
     `Unknown command: "${cmd}"`,
-    'Valid commands: run, prepare, screenshot, last, skill'
+    'Valid commands: run, prepare, screenshot, last, profiles, skill'
   )
 }
 

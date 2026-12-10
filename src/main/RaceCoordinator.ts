@@ -3,6 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import type {
+  ChromeProfilesDiscovery,
   ImportStateResult,
   LiveNetworkSample,
   RaceStateEvent,
@@ -20,6 +21,10 @@ import {
   loadStorageStateFile,
   toImportStateResult
 } from './storageState'
+import {
+  discoverChromeProfiles,
+  extractStorageStateFromChromeProfile
+} from './chromeProfiles'
 
 const AUTH_PARTITION = 'persist:render-race-auth-hub'
 const DATA_DIR = path.join(os.homedir(), '.render-race')
@@ -413,6 +418,29 @@ export class RaceCoordinator {
     }
 
     return toImportStateResult(parsed, appliedCookies)
+  }
+
+  listChromeProfiles(): ChromeProfilesDiscovery {
+    return discoverChromeProfiles()
+  }
+
+  async importChromeProfile(
+    profile: string,
+    targetUrl: string,
+    slotIds: string[]
+  ): Promise<ImportStateResult> {
+    const extracted = await extractStorageStateFromChromeProfile(profile, targetUrl)
+    try {
+      const imported = await this.importStorageState(slotIds, extracted.stateFilePath)
+      return {
+        ...imported,
+        filePath: undefined,
+        profileName: extracted.profile.name,
+        profileDirectory: extracted.profile.directory
+      }
+    } finally {
+      extracted.cleanup()
+    }
   }
 
   dispose(): void {

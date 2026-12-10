@@ -149,6 +149,17 @@ function registerIpcHandlers(): void {
       return coordinator.importStorageState(slotIds, filePath)
     }
   )
+
+  ipcMain.handle('race:list-chrome-profiles', () => {
+    return coordinator.listChromeProfiles()
+  })
+
+  ipcMain.handle(
+    'race:import-chrome-profile',
+    async (_event, profile: string, targetUrl: string, slotIds: string[]) => {
+      return coordinator.importChromeProfile(profile, targetUrl, slotIds)
+    }
+  )
 }
 
 app.whenReady().then(() => {

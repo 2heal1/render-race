@@ -158,13 +158,19 @@ render-race last --json
 render-race last --include-headers --json
 ```
 
-### 4. Authenticated Pages & Warm Cache Runs
+### 4. Authenticated Pages (Chrome Profiles / `storageState.json`) & Warm Cache Runs
 
-Pass any standard Playwright / Divebell `storageState.json` (containing `cookies` and `origins[].localStorage`) via `--state`—or import it from the GUI key icon—to authenticate every isolated container before navigation. Combine with `--cache --warmup` to measure warm-cache performance cleanly:
+Render Race automatically discovers local Chrome profiles from Chrome's `Local State`—just click the key icon in the GUI to pick a profile and import its live session (`cookies` + `localStorage`, powered by `divebell` / `bytedbrowser` when installed on `PATH`), or import any standard Playwright `storageState.json` file.
+
+From the CLI:
 
 ```bash
+# Discover local Chrome profiles
+render-race profiles --json
+
+# Reuse a Chrome profile (or pass --state ./login-state.json) with warm cache
 render-race run \
-  --state ./login-state.json \
+  --chrome-profile auto \
   --url https://app.example.com/dashboard \
   --variant "baseline" \
   --variant "canary:x-tt-env=ppe_demo" \
@@ -225,6 +231,7 @@ render-race/
     │   ├── ControlServer.ts     # Local token-authenticated HTTP bridge for CLI ⇄ GUI control
     │   ├── RaceCoordinator.ts   # Simultaneous launch, warm-up, last-run persistence, auth state
     │   ├── storageState.ts      # Playwright / Divebell storageState.json cookie & localStorage loader
+    │   ├── chromeProfiles.ts    # Local Chrome profile discovery & isolated session extractor
     │   ├── SlotController.ts    # Per-slot isolated partition, header filter, CDP HTML tracking
     │   ├── NetworkJitterEngine.ts # Synchronized RTT/bandwidth jitter broadcaster
     │   └── probeBuilder.ts      # CSP-safe PerformanceObserver & MutationObserver probe

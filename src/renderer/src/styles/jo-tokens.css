@@ -101,6 +101,15 @@ body,
 }
 
 /* Native macOS window drag regions */
+button:focus {
+  outline: none;
+}
+
+button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--border-strong);
+}
+
 .app-drag {
   -webkit-app-region: drag;
 }
