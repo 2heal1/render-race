@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import type { SlotConfig, SlotMetrics, UrlItem, ViewportMode } from '../../../shared/types'
 import type { ElectronWebviewElement } from '../types/webview'
+import { localizeStopReason, useI18n } from '../i18n'
 import {
   formatBytes,
   formatDurationSeconds,
@@ -44,13 +45,13 @@ export const RaceViewportCard: React.FC<Props> = ({
   onOpenHeaderEditor,
   onOpenInspector
 }) => {
+  const { t } = useI18n()
   const webviewRef = useRef<ElectronWebviewElement | null>(null)
   const [liveElapsedMs, setLiveElapsedMs] = useState(0)
   const [ready, setReady] = useState(false)
 
   const partition = `persist:slot-${slot.id}`
 
-  // Register Electron <webview> webContentsId with Main Process CDP controller
   useEffect(() => {
     const el = webviewRef.current
     if (!el) return
@@ -76,7 +77,6 @@ export const RaceViewportCard: React.FC<Props> = ({
     }
   }, [slot.id, partition])
 
-  // Smooth 60fps stopwatch while status === 'running'
   useEffect(() => {
     const status = metrics?.status
     if (status === 'running' && metrics?.startedAt) {
@@ -163,16 +163,14 @@ export const RaceViewportCard: React.FC<Props> = ({
           borderBottom: '1px solid var(--border-hairline)'
         }}
       >
-        {/* Editable Slot Name */}
         <input
           type="text"
           value={slot.name}
           onChange={(e) => onUpdateSlot(slot.id, { name: e.target.value })}
-          aria-label="容器名称"
+          aria-label={t.slotNameAria}
           className="jo-bare-input w-[132px] shrink-0 truncate rounded-[6px] px-1.5 py-0.5 text-[12px] font-semibold hover:bg-[var(--surface-hover)] focus:bg-[var(--surface-pill)]"
         />
 
-        {/* URL Selector */}
         <select
           value={slot.url}
           onChange={(e) => {
@@ -180,7 +178,7 @@ export const RaceViewportCard: React.FC<Props> = ({
             const found = urlPool.find((u) => u.url === nextUrl)
             onUpdateSlot(slot.id, { url: nextUrl, urlId: found?.id || slot.urlId })
           }}
-          aria-label="选择 URL"
+          aria-label={t.selectUrlAria}
           className="min-w-0 flex-1 cursor-pointer truncate rounded-[8px] px-2 py-1 font-mono text-[11px] outline-none"
           style={{
             backgroundColor: 'var(--surface-pill)',
@@ -198,11 +196,10 @@ export const RaceViewportCard: React.FC<Props> = ({
           ))}
         </select>
 
-        {/* Header Config Pill */}
         <button
           type="button"
           onClick={() => onOpenHeaderEditor(slot)}
-          title="配置该容器专属请求 Header"
+          title={t.headerBtnTip}
           className="jo-pill-btn shrink-0 px-2.5 py-1 text-[11px] font-medium"
           style={{
             backgroundColor: activeHeaderCount > 0 ? 'var(--action-primary)' : 'var(--surface-pill)',
@@ -211,15 +208,16 @@ export const RaceViewportCard: React.FC<Props> = ({
           }}
         >
           <SlidersHorizontal className="h-3 w-3" />
-          <span>{activeHeaderCount > 0 ? `Headers · ${activeHeaderCount}` : 'Header'}</span>
+          <span>
+            {activeHeaderCount > 0 ? `${t.headerCount} · ${activeHeaderCount}` : t.headerSingle}
+          </span>
         </button>
 
-        {/* Icon Actions */}
         <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
-            aria-label="克隆此容器对比"
-            title="克隆同 URL 容器（方便改 Header 对照）"
+            aria-label={t.cloneSlotAria}
+            title={t.cloneSlotTip}
             onClick={() => onCloneSlot(slot)}
             className="jo-btn-icon h-7 w-7"
           >
@@ -227,8 +225,8 @@ export const RaceViewportCard: React.FC<Props> = ({
           </button>
           <button
             type="button"
-            aria-label="打开 DevTools"
-            title="打开此容器原生 Chrome DevTools"
+            aria-label={t.devtoolsAria}
+            title={t.devtoolsTip}
             disabled={!ready}
             onClick={() => void window.renderRace.openDevTools(slot.id)}
             className="jo-btn-icon h-7 w-7"
@@ -237,8 +235,8 @@ export const RaceViewportCard: React.FC<Props> = ({
           </button>
           <button
             type="button"
-            aria-label="移除容器"
-            title="移除容器"
+            aria-label={t.removeSlotAria}
+            title={t.removeSlotAria}
             onClick={() => onRemoveSlot(slot.id)}
             className="jo-btn-icon h-7 w-7"
           >
@@ -255,7 +253,6 @@ export const RaceViewportCard: React.FC<Props> = ({
           borderBottom: '1px solid var(--border-hairline)'
         }}
       >
-        {/* Stopwatch + Winner/Delta */}
         <div className="flex min-w-0 items-center gap-1.5">
           <div
             className="inline-flex items-center gap-1.5 rounded-[7px] px-2 py-0.5 font-mono text-[12px] font-semibold tabular-nums"
@@ -267,7 +264,9 @@ export const RaceViewportCard: React.FC<Props> = ({
             />
             <span>{displayedTime}</span>
             {status === 'stopped' && metrics?.stopReason && (
-              <span className="text-[10px] font-medium opacity-80">· {metrics.stopReason}</span>
+              <span className="text-[10px] font-medium opacity-80">
+                · {localizeStopReason(metrics.stopReason, t)}
+              </span>
             )}
           </div>
 
@@ -280,7 +279,7 @@ export const RaceViewportCard: React.FC<Props> = ({
               }}
             >
               <Trophy className="h-3 w-3" />
-              最快
+              {t.winnerBadge}
             </span>
           )}
 
@@ -294,7 +293,6 @@ export const RaceViewportCard: React.FC<Props> = ({
           )}
         </div>
 
-        {/* HTML Size Readout & Details */}
         <div className="flex shrink-0 items-center gap-2">
           {metrics?.fromCache && metrics.fromCache !== 'none' && (
             <span
@@ -304,14 +302,14 @@ export const RaceViewportCard: React.FC<Props> = ({
                 color: 'var(--status-warning)'
               }}
             >
-              {metrics.fromCache} cache
+              {metrics.fromCache} {t.cacheBadgeSuffix}
             </span>
           )}
 
           <div
             className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums"
             style={{ color: 'var(--text-secondary)' }}
-            title="主文档 HTML 网络传输体积 / 解压后原始 HTML 体积"
+            title={t.htmlSizeTip}
           >
             <span>
               HTML{' '}
@@ -324,7 +322,7 @@ export const RaceViewportCard: React.FC<Props> = ({
             </span>
             <span style={{ color: 'var(--border-strong)' }}>/</span>
             <span>
-              原始{' '}
+              {t.rawLabel}{' '}
               <strong style={{ color: 'var(--text-primary)' }}>
                 {formatBytes(metrics?.htmlRawBytes)}
               </strong>
@@ -333,8 +331,8 @@ export const RaceViewportCard: React.FC<Props> = ({
 
           <button
             type="button"
-            aria-label="查看指标与响应头详情"
-            title="查看 TTFB / FCP / LCP 与 Request & Response Headers"
+            aria-label={t.inspectorAria}
+            title={t.inspectorTip}
             onClick={() => onOpenInspector(slot)}
             className="jo-btn-icon h-6 w-6"
           >
@@ -343,7 +341,7 @@ export const RaceViewportCard: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Active Custom Header Preview Pills (aligned across all cards when any card has headers) */}
+      {/* Active Custom Header Preview Pills */}
       {showHeaderStrip && (
         <div
           className="flex h-[28px] shrink-0 items-center gap-1.5 overflow-x-auto px-3"
@@ -374,7 +372,7 @@ export const RaceViewportCard: React.FC<Props> = ({
               className="cursor-pointer font-mono text-[10px]"
               style={{ color: 'var(--text-muted)' }}
             >
-              默认请求头 (无自定义 Header)
+              {t.defaultHeadersHint}
             </span>
           )}
         </div>
@@ -399,20 +397,20 @@ export const RaceViewportCard: React.FC<Props> = ({
           }}
         />
 
-        {/* Subtle overlay only during preparing / warming / error — never obstructs live rendering */}
         {(status === 'preparing' || status === 'warming') && (
           <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
             <div
               className="jo-glass-popover rounded-full px-3 py-1 text-[11px] font-medium"
               style={{ color: 'var(--text-primary)' }}
             >
-              {status === 'warming' ? '正在预热各自泳道缓存…' : '正在重置空白画布并同步发令…'}
+              {status === 'warming' ? t.statusWarming : t.statusPreparing}
             </div>
           </div>
         )}
 
         {status === 'error' && (
-          <div className="absolute inset-x-4 top-4 flex items-center gap-2 rounded-[12px] px-3 py-2 text-[12px]"
+          <div
+            className="absolute inset-x-4 top-4 flex items-center gap-2 rounded-[12px] px-3 py-2 text-[12px]"
             style={{
               backgroundColor: 'var(--status-danger-bg)',
               color: 'var(--status-danger)',
@@ -420,7 +418,7 @@ export const RaceViewportCard: React.FC<Props> = ({
             }}
           >
             <AlertCircle className="h-4 w-4 shrink-0" />
-            <span className="truncate">{metrics?.errorMessage || '页面加载失败'}</span>
+            <span className="truncate">{metrics?.errorMessage || t.loadFailed}</span>
           </div>
         )}
       </div>

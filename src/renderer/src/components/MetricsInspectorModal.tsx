@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { FileCode2, X } from 'lucide-react'
 import type { SlotConfig, SlotMetrics } from '../../../shared/types'
+import { localizeStopReason, useI18n } from '../i18n'
 import { formatBytes, formatMs, formatShortUrl } from '../utils/format'
 
 interface Props {
@@ -10,33 +11,34 @@ interface Props {
 }
 
 export const MetricsInspectorModal: React.FC<Props> = ({ slot, metrics, onClose }) => {
+  const { t } = useI18n()
   const [tab, setTab] = useState<'response' | 'request'>('response')
 
   const kpis: Array<{ label: string; value: string; sub?: string }> = [
     {
-      label: '停止条件耗时',
+      label: t.kpiStopTime,
       value: formatMs(metrics?.stoppedAtMs),
-      sub: metrics?.stopReason || '未完成'
+      sub: localizeStopReason(metrics?.stopReason, t) || t.kpiNotFinished
     },
     {
-      label: 'HTTP 状态 / 缓存',
+      label: t.kpiHttpCache,
       value: metrics?.httpStatus ? `${metrics.httpStatus} · ${metrics.httpProtocol || 'http'}` : '—',
       sub:
         metrics?.fromCache && metrics.fromCache !== 'none'
-          ? `命中缓存 (${metrics.fromCache})`
-          : '回源请求'
+          ? t.kpiCacheHit(metrics.fromCache)
+          : t.kpiOriginFetch
     },
     {
-      label: 'HTML 传输体积',
+      label: t.kpiHtmlTransfer,
       value: formatBytes(metrics?.htmlTransferBytes),
-      sub: `编码: ${metrics?.htmlEncoding || '—'}`
+      sub: t.kpiEncoding(metrics?.htmlEncoding || '—')
     },
     {
-      label: 'HTML 原始体积',
+      label: t.kpiHtmlRaw,
       value: formatBytes(metrics?.htmlRawBytes),
       sub: metrics?.domOuterHtmlBytes
-        ? `定格 DOM: ${formatBytes(metrics.domOuterHtmlBytes)}`
-        : '解压后主文档'
+        ? t.kpiRenderedDom(formatBytes(metrics.domOuterHtmlBytes))
+        : t.kpiDecodedDoc
     },
     { label: 'TTFB / FCP', value: `${formatMs(metrics?.ttfbMs)} / ${formatMs(metrics?.fcpMs)}` },
     { label: 'LCP / Load', value: `${formatMs(metrics?.lcpMs)} / ${formatMs(metrics?.loadMs)}` }
@@ -65,14 +67,14 @@ export const MetricsInspectorModal: React.FC<Props> = ({ slot, metrics, onClose 
             <FileCode2 className="h-4 w-4 shrink-0" style={{ color: 'var(--text-secondary)' }} />
             <div className="min-w-0">
               <h3 className="truncate text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-                渲染详情 · {slot.name}
+                {t.inspectorTitle} · {slot.name}
               </h3>
               <p className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
                 {formatShortUrl(slot.url)}
               </p>
             </div>
           </div>
-          <button type="button" aria-label="关闭" onClick={onClose} className="jo-btn-icon h-7 w-7">
+          <button type="button" aria-label={t.closeAria} onClick={onClose} className="jo-btn-icon h-7 w-7">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -115,26 +117,26 @@ export const MetricsInspectorModal: React.FC<Props> = ({ slot, metrics, onClose 
               border: '1px solid var(--border-hairline)'
             }}
           >
-            {(['response', 'request'] as const).map((t) => {
-              const active = tab === t
+            {(['response', 'request'] as const).map((tabKey) => {
+              const active = tab === tabKey
               return (
                 <button
-                  key={t}
+                  key={tabKey}
                   type="button"
-                  onClick={() => setTab(t)}
+                  onClick={() => setTab(tabKey)}
                   className="rounded-[8px] px-3 py-1 text-[12px] font-medium cursor-pointer"
                   style={{
                     backgroundColor: active ? 'var(--surface-selected)' : 'var(--surface-clear)',
                     color: active ? 'var(--text-primary)' : 'var(--text-secondary)'
                   }}
                 >
-                  {t === 'response' ? 'Response Headers' : 'Request Headers'}
+                  {tabKey === 'response' ? 'Response Headers' : 'Request Headers'}
                 </button>
               )
             })}
           </div>
           <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            {headerEntries.length} 项
+            {t.headersCount(headerEntries.length)}
           </span>
         </div>
 
@@ -148,7 +150,7 @@ export const MetricsInspectorModal: React.FC<Props> = ({ slot, metrics, onClose 
         >
           {headerEntries.length === 0 ? (
             <div className="py-6 text-center text-[12px]" style={{ color: 'var(--text-muted)' }}>
-              开始渲染后将在此展示主文档真实请求与响应头
+              {t.noHeadersYet}
             </div>
           ) : (
             <div className="space-y-1">

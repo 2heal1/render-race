@@ -1,7 +1,7 @@
 import React from 'react'
 import { Timer, X } from 'lucide-react'
-import type { StopCondition } from '../../../shared/types'
-import { STOP_CONDITION_OPTIONS } from '../../../shared/presets'
+import type { StopCondition, StopConditionType } from '../../../shared/types'
+import { useI18n } from '../i18n'
 
 interface Props {
   condition: StopCondition
@@ -10,6 +10,18 @@ interface Props {
 }
 
 export const StopConditionPopover: React.FC<Props> = ({ condition, onChange, onClose }) => {
+  const { t } = useI18n()
+
+  const options: Array<{ type: StopConditionType; label: string; hint: string }> = [
+    { type: 'fcp', label: t.stopFcpLabel, hint: t.stopFcpHint },
+    { type: 'lcp', label: t.stopLcpLabel, hint: t.stopLcpHint },
+    { type: 'ttfb', label: t.stopTtfbLabel, hint: t.stopTtfbHint },
+    { type: 'dcl', label: t.stopDclLabel, hint: t.stopDclHint },
+    { type: 'load', label: t.stopLoadLabel, hint: t.stopLoadHint },
+    { type: 'selector', label: t.stopSelectorLabel, hint: t.stopSelectorHint },
+    { type: 'expression', label: t.stopExprLabel, hint: t.stopExprHint }
+  ]
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center pt-16 p-4"
@@ -24,12 +36,12 @@ export const StopConditionPopover: React.FC<Props> = ({ condition, onChange, onC
           <div className="flex items-center gap-2">
             <Timer className="h-4 w-4" style={{ color: 'var(--text-secondary)' }} />
             <h3 className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-              计时停止条件
+              {t.stopModalTitle}
             </h3>
           </div>
           <button
             type="button"
-            aria-label="关闭"
+            aria-label={t.closeAria}
             onClick={onClose}
             className="jo-btn-icon h-7 w-7"
           >
@@ -39,7 +51,7 @@ export const StopConditionPopover: React.FC<Props> = ({ condition, onChange, onC
 
         {/* Trigger Grid */}
         <div className="mt-3.5 grid grid-cols-2 gap-1.5">
-          {STOP_CONDITION_OPTIONS.map((opt) => {
+          {options.map((opt) => {
             const active = condition.type === opt.type
             return (
               <button
@@ -76,18 +88,21 @@ export const StopConditionPopover: React.FC<Props> = ({ condition, onChange, onC
                 type="text"
                 value={condition.selector || ''}
                 onChange={(e) => onChange({ ...condition, selector: e.target.value })}
-                placeholder="CSS 选择器，如 .feed-card, #main-content img"
+                placeholder={t.selectorPlaceholder}
                 className="jo-bare-input w-full font-mono text-[12px]"
               />
             </div>
-            <label className="flex cursor-pointer items-center gap-2 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+            <label
+              className="flex cursor-pointer items-center gap-2 text-[12px]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
               <input
                 type="checkbox"
                 checked={condition.requireVisible !== false}
                 onChange={(e) => onChange({ ...condition, requireVisible: e.target.checked })}
                 className="h-3.5 w-3.5 accent-zinc-800 dark:accent-zinc-100"
               />
-              要求元素实际可见 (宽/高 &gt; 0 且非 hidden)
+              {t.requireVisibleLabel}
             </label>
           </div>
         )}
@@ -100,7 +115,7 @@ export const StopConditionPopover: React.FC<Props> = ({ condition, onChange, onC
                 type="text"
                 value={condition.expression || ''}
                 onChange={(e) => onChange({ ...condition, expression: e.target.value })}
-                placeholder="例如：document.querySelectorAll('.item').length >= 3"
+                placeholder={t.exprPlaceholder}
                 className="jo-bare-input w-full font-mono text-[12px]"
               />
             </div>
@@ -113,7 +128,7 @@ export const StopConditionPopover: React.FC<Props> = ({ condition, onChange, onC
           style={{ borderTop: '1px solid var(--border-hairline)' }}
         >
           <span className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-            超时自动停止
+            {t.timeoutLabel}
           </span>
           <div className="flex items-center gap-1.5">
             {[10000, 20000, 30000, 60000].map((ms) => {
@@ -146,7 +161,7 @@ export const StopConditionPopover: React.FC<Props> = ({ condition, onChange, onC
               color: 'var(--action-on-primary)'
             }}
           >
-            完成
+            {t.done}
           </button>
         </div>
       </div>

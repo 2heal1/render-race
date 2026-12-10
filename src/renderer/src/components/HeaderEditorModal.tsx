@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { ClipboardPaste, Plus, Trash2, X } from 'lucide-react'
 import type { HeaderEntry, HeaderScope, SlotConfig } from '../../../shared/types'
 import { QUICK_HEADER_TEMPLATES } from '../../../shared/presets'
+import { useI18n } from '../i18n'
 import { formatShortUrl, makeId, parseHeadersText } from '../utils/format'
 
 interface Props {
@@ -10,13 +11,8 @@ interface Props {
   onClose: () => void
 }
 
-const SCOPE_OPTIONS: Array<{ value: HeaderScope; label: string; tip: string }> = [
-  { value: 'same-site', label: '同主域 (防 CORS)', tip: '主文档与同根域名请求' },
-  { value: 'document-only', label: '仅主文档', tip: '只注入 HTML 主文档请求' },
-  { value: 'all', label: '全部请求', tip: '包括外域静态资源' }
-]
-
 export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) => {
+  const { t } = useI18n()
   const [headers, setHeaders] = useState<HeaderEntry[]>(
     slot.headers.length > 0
       ? slot.headers.map((h) => ({ ...h }))
@@ -26,9 +22,14 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
   const [pasteMode, setPasteMode] = useState(false)
   const [pasteText, setPasteText] = useState('')
 
+  const scopeOptions: Array<{ value: HeaderScope; label: string; tip: string }> = [
+    { value: 'same-site', label: t.scopeSameSite, tip: t.scopeSameSiteTip },
+    { value: 'document-only', label: t.scopeDocumentOnly, tip: t.scopeDocumentOnlyTip },
+    { value: 'all', label: t.scopeAll, tip: t.scopeAllTip }
+  ]
+
   const addRow = (key = '', value = '') => {
     setHeaders((prev) => {
-      // If only one blank row exists, fill it directly
       if (prev.length === 1 && !prev[0].key.trim() && !prev[0].value.trim()) {
         return [{ ...prev[0], key, value, enabled: true }]
       }
@@ -87,7 +88,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
               className="truncate text-[15px] font-semibold tracking-tight"
               style={{ color: 'var(--text-primary)' }}
             >
-              配置请求 Header · {slot.name}
+              {t.headerModalTitle} · {slot.name}
             </h3>
             <p className="mt-0.5 truncate text-[12px]" style={{ color: 'var(--text-muted)' }}>
               {formatShortUrl(slot.url)}
@@ -95,7 +96,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
           </div>
           <button
             type="button"
-            aria-label="关闭"
+            aria-label={t.closeAria}
             className="jo-btn-icon h-8 w-8 shrink-0"
             onClick={onClose}
           >
@@ -106,7 +107,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
         {/* Scope Segmented Control */}
         <div className="mt-4 flex items-center justify-between gap-2">
           <span className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-            注入范围
+            {t.headerScopeLabel}
           </span>
           <div
             className="inline-flex rounded-[10px] p-0.5"
@@ -115,7 +116,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
               border: '1px solid var(--border-hairline)'
             }}
           >
-            {SCOPE_OPTIONS.map((opt) => {
+            {scopeOptions.map((opt) => {
               const active = scope === opt.value
               return (
                 <button
@@ -152,7 +153,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
               }}
             >
               <Plus className="h-3 w-3" />
-              {tpl.label}
+              {tpl.key}
             </button>
           ))}
           <button
@@ -166,7 +167,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
             }}
           >
             <ClipboardPaste className="h-3 w-3" />
-            粘贴导入
+            {t.pasteImport}
           </button>
         </div>
 
@@ -178,7 +179,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
                 rows={4}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
-                placeholder={'支持 JSON 或逐行 Key: Value，例如：\n{"x-tt-env": "ppe_my_exp", "x-use-ppe": "1"}'}
+                placeholder={t.pastePlaceholder}
                 className="jo-bare-input w-full resize-none font-mono text-[12px] leading-relaxed"
               />
             </div>
@@ -189,7 +190,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
                 className="jo-pill-btn px-3 py-1 text-[12px]"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                取消
+                {t.cancel}
               </button>
               <button
                 type="button"
@@ -200,7 +201,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
                   color: 'var(--action-on-primary)'
                 }}
               >
-                解析并追加
+                {t.parseAndAppend}
               </button>
             </div>
           </div>
@@ -214,7 +215,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
                 type="checkbox"
                 checked={row.enabled}
                 onChange={(e) => updateRow(row.id, { enabled: e.target.checked })}
-                aria-label="启用该 Header"
+                aria-label={t.enableHeaderAria}
                 className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-zinc-700 dark:accent-zinc-200"
               />
               <div className="jo-input-shell flex-1 px-2.5 py-1.5">
@@ -222,7 +223,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
                   type="text"
                   value={row.key}
                   onChange={(e) => updateRow(row.id, { key: e.target.value })}
-                  placeholder="Header Name (如 x-tt-env)"
+                  placeholder={t.headerNamePlaceholder}
                   className="jo-bare-input w-full font-mono text-[12px]"
                 />
               </div>
@@ -231,13 +232,13 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
                   type="text"
                   value={row.value}
                   onChange={(e) => updateRow(row.id, { value: e.target.value })}
-                  placeholder="Value (如 ppe_feat)"
+                  placeholder={t.headerValuePlaceholder}
                   className="jo-bare-input w-full font-mono text-[12px]"
                 />
               </div>
               <button
                 type="button"
-                aria-label="删除 Header"
+                aria-label={t.deleteHeaderAria}
                 onClick={() => removeRow(row.id)}
                 className="jo-btn-icon h-7 w-7 shrink-0"
               >
@@ -260,7 +261,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
             }}
           >
             <Plus className="h-3.5 w-3.5" />
-            添加一行
+            {t.addRow}
           </button>
 
           <div className="flex items-center gap-2">
@@ -273,7 +274,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
                 color: 'var(--text-secondary)'
               }}
             >
-              取消
+              {t.cancel}
             </button>
             <button
               type="button"
@@ -284,7 +285,7 @@ export const HeaderEditorModal: React.FC<Props> = ({ slot, onSave, onClose }) =>
                 color: 'var(--action-on-primary)'
               }}
             >
-              保存 Header
+              {t.saveHeaders}
             </button>
           </div>
         </div>

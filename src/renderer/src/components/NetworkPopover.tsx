@@ -2,6 +2,7 @@ import React from 'react'
 import { Activity, X } from 'lucide-react'
 import type { NetworkConfig, NetworkPreset } from '../../../shared/types'
 import { NETWORK_PRESETS } from '../../../shared/presets'
+import { useI18n } from '../i18n'
 
 interface Props {
   config: NetworkConfig
@@ -12,6 +13,15 @@ interface Props {
 const PRESET_LIST: Array<Exclude<NetworkPreset, 'custom'>> = ['none', '4g', 'fast-3g', 'slow-3g']
 
 export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) => {
+  const { t } = useI18n()
+
+  const presetLabels: Record<Exclude<NetworkPreset, 'custom'>, string> = {
+    none: t.netPresetNone,
+    '4g': t.netPreset4g,
+    'fast-3g': t.netPresetFast3g,
+    'slow-3g': t.netPresetSlow3g
+  }
+
   const selectPreset = (preset: Exclude<NetworkPreset, 'custom'>) => {
     const p = NETWORK_PRESETS[preset]
     onChange({
@@ -47,12 +57,12 @@ export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) =
           <div className="flex items-center gap-2">
             <Activity className="h-4 w-4" style={{ color: 'var(--text-secondary)' }} />
             <h3 className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-              统一网络环境与波动
+              {t.networkModalTitle}
             </h3>
           </div>
           <button
             type="button"
-            aria-label="关闭"
+            aria-label={t.closeAria}
             onClick={onClose}
             className="jo-btn-icon h-7 w-7"
           >
@@ -63,7 +73,6 @@ export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) =
         {/* Preset Pills */}
         <div className="mt-3.5 grid grid-cols-4 gap-1.5">
           {PRESET_LIST.map((key) => {
-            const p = NETWORK_PRESETS[key]
             const active = config.preset === key
             return (
               <button
@@ -77,7 +86,7 @@ export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) =
                   border: active ? '1px solid transparent' : '1px solid var(--border-hairline)'
                 }}
               >
-                {p.shortLabel}
+                {presetLabels[key]}
               </button>
             )
           })}
@@ -87,7 +96,7 @@ export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) =
         <div className="mt-3.5 grid grid-cols-3 gap-2">
           <div>
             <label className="mb-1 block text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              基准延迟 (ms)
+              {t.baseLatencyLabel}
             </label>
             <div className="jo-input-shell px-2.5 py-1.5">
               <input
@@ -103,7 +112,7 @@ export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) =
 
           <div>
             <label className="mb-1 block text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              下行 (Kbps)
+              {t.downloadLabel}
             </label>
             <div className="jo-input-shell px-2.5 py-1.5">
               <input
@@ -112,7 +121,7 @@ export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) =
                 step={100}
                 value={config.downloadKbps}
                 onChange={(e) => updateNumeric('downloadKbps', e.target.value)}
-                placeholder="0=不限"
+                placeholder={t.unlimitedPlaceholder}
                 className="jo-bare-input w-full font-mono text-[13px]"
               />
             </div>
@@ -120,7 +129,7 @@ export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) =
 
           <div>
             <label className="mb-1 block text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              上行 (Kbps)
+              {t.uploadLabel}
             </label>
             <div className="jo-input-shell px-2.5 py-1.5">
               <input
@@ -129,7 +138,7 @@ export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) =
                 step={100}
                 value={config.uploadKbps}
                 onChange={(e) => updateNumeric('uploadKbps', e.target.value)}
-                placeholder="0=不限"
+                placeholder={t.unlimitedPlaceholder}
                 className="jo-bare-input w-full font-mono text-[13px]"
               />
             </div>
@@ -144,13 +153,13 @@ export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) =
             border: '1px solid var(--border-hairline)'
           }}
         >
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div>
               <div className="text-[12px] font-medium" style={{ color: 'var(--text-primary)' }}>
-                动态网络波动 (同步 Jitter)
+                {t.jitterTitle}
               </div>
               <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                所有容器共享同一波动曲线，保持对比公平
+                {t.jitterDesc}
               </div>
             </div>
             <button
@@ -181,7 +190,7 @@ export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) =
             <div className="mt-3 space-y-2.5 pt-2.5" style={{ borderTop: '1px solid var(--border-hairline)' }}>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                  波动幅度
+                  {t.jitterAmplitude}
                 </span>
                 <input
                   type="range"
@@ -204,7 +213,7 @@ export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) =
 
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                  采样频率
+                  {t.jitterInterval}
                 </span>
                 <div className="flex gap-1.5">
                   {[150, 250, 500].map((ms) => {
@@ -243,7 +252,7 @@ export const NetworkPopover: React.FC<Props> = ({ config, onChange, onClose }) =
               color: 'var(--action-on-primary)'
             }}
           >
-            完成
+            {t.done}
           </button>
         </div>
       </div>

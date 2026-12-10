@@ -16,6 +16,7 @@ import type {
   GlobalAuthState,
   ImportStateResult
 } from '../../../shared/types'
+import { useI18n } from '../i18n'
 
 interface Props {
   allUrls: string[]
@@ -32,6 +33,7 @@ export const AuthSyncModal: React.FC<Props> = ({
   onChangeAuthState,
   onClose
 }) => {
+  const { t } = useI18n()
   const [discovery, setDiscovery] = useState<ChromeProfilesDiscovery | null>(null)
   const [selectedProfile, setSelectedProfile] = useState<string>(
     authState.mode === 'chrome-profile' ? authState.chromeProfile || '' : ''
@@ -67,7 +69,7 @@ export const AuthSyncModal: React.FC<Props> = ({
       .catch((err: unknown) => {
         if (!active) return
         const e = err as { message?: string }
-        setErrorMsg(e?.message || '读取本机 Chrome Profile 失败')
+        setErrorMsg(e?.message || 'Failed to read Chrome profiles')
       })
       .finally(() => {
         if (active) setLoadingProfiles(false)
@@ -83,7 +85,6 @@ export const AuthSyncModal: React.FC<Props> = ({
     setWindowSyncRes(null)
     setResetDone(false)
 
-    // Explicit "No Profile (Anonymous)" option selected
     if (!selectedProfile) {
       await handleClearAuth()
       return
@@ -107,7 +108,7 @@ export const AuthSyncModal: React.FC<Props> = ({
       })
     } catch (err: unknown) {
       const e = err as { message?: string }
-      setErrorMsg(e?.message || '从 Chrome Profile 导入失败')
+      setErrorMsg(e?.message || 'Failed to import Chrome profile')
     } finally {
       setChromeAction('idle')
     }
@@ -132,7 +133,7 @@ export const AuthSyncModal: React.FC<Props> = ({
       }
     } catch (err: unknown) {
       const e = err as { message?: string }
-      setErrorMsg(e?.message || '导入状态文件失败')
+      setErrorMsg(e?.message || 'Failed to import storageState file')
     } finally {
       setImportingFile(false)
     }
@@ -157,7 +158,7 @@ export const AuthSyncModal: React.FC<Props> = ({
       })
     } catch (err: unknown) {
       const e = err as { message?: string }
-      setErrorMsg(e?.message || '同步失败')
+      setErrorMsg(e?.message || 'Failed to sync cookies')
     } finally {
       setSyncingWindow(false)
     }
@@ -204,16 +205,16 @@ export const AuthSyncModal: React.FC<Props> = ({
             <UserRound className="h-4 w-4" style={{ color: 'var(--text-secondary)' }} />
             <div>
               <h3 className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-                全局登录态 · Profile
+                {t.authModalTitle}
               </h3>
               <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                统一应用于全部 {uniqueUrls.length || 1} 个地址与 {slotIds.length} 个容器（新增容器自动继承）
+                {t.authModalSub(uniqueUrls.length || 1, slotIds.length)}
               </p>
             </div>
           </div>
           <button
             type="button"
-            aria-label="关闭"
+            aria-label={t.closeAria}
             disabled={isBusy}
             onClick={onClose}
             className="jo-btn-icon h-7 w-7 shrink-0"
@@ -237,7 +238,7 @@ export const AuthSyncModal: React.FC<Props> = ({
             <div className="flex items-center gap-1.5">
               <Globe className="h-3.5 w-3.5" style={{ color: 'var(--text-secondary)' }} />
               <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-                选择本机 Chrome Profile
+                {t.selectChromeProfile}
               </span>
               {discovery?.extractor && (
                 <span
@@ -252,18 +253,18 @@ export const AuthSyncModal: React.FC<Props> = ({
               )}
             </div>
             <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-              24h 本地缓存复用
+              {t.cache24hHint}
             </span>
           </div>
 
           {loadingProfiles ? (
             <div className="mt-2.5 flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
               <Loader2 className="h-3 w-3 animate-spin" />
-              <span>正在探寻本机 Chrome Profile…</span>
+              <span>{t.discoveringProfiles}</span>
             </div>
           ) : profiles.length === 0 ? (
             <div className="mt-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              未检测到本机 Chrome Profile 目录
+              {t.noProfilesFound}
             </div>
           ) : (
             <div className="mt-2.5 flex items-center gap-2">
@@ -272,14 +273,14 @@ export const AuthSyncModal: React.FC<Props> = ({
                   value={selectedProfile}
                   disabled={isBusy}
                   onChange={(e) => setSelectedProfile(e.target.value)}
-                  aria-label="选择本机 Chrome Profile"
+                  aria-label={t.selectChromeProfile}
                   className="jo-bare-input w-full cursor-pointer text-[12px] font-medium disabled:opacity-50"
                 >
-                  <option value="">无 Profile（匿名环境）</option>
+                  <option value="">{t.noProfileOption}</option>
                   {profiles.map((p) => (
                     <option key={p.directory} value={p.directory}>
                       {p.name} ({p.directory}
-                      {p.isLastUsed ? ' · 最近' : ''}
+                      {p.isLastUsed ? ` · ${t.profileRecentTag}` : ''}
                       {p.userName ? ` · ${p.userName}` : ''})
                     </option>
                   ))}
@@ -299,10 +300,10 @@ export const AuthSyncModal: React.FC<Props> = ({
                 {chromeAction === 'apply' || clearing ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>{clearing ? '重置中…' : '同步中…'}</span>
+                    <span>{clearing ? t.resettingBtn : t.syncingBtn}</span>
                   </>
                 ) : (
-                  <span>应用</span>
+                  <span>{t.applyBtn}</span>
                 )}
               </button>
 
@@ -310,8 +311,8 @@ export const AuthSyncModal: React.FC<Props> = ({
                 type="button"
                 disabled={!canForceRefresh}
                 onClick={() => void handleApplyChromeProfile(true)}
-                aria-label="跳过缓存强制重新从 Chrome 提取"
-                title="跳过本地缓存，强制重新从 Chrome 提取最新登录态"
+                aria-label={t.forceRefreshAria}
+                title={t.forceRefreshTip}
                 className="jo-btn-icon h-8 w-8 shrink-0"
                 style={{
                   backgroundColor: 'var(--surface-canvas)',
@@ -325,7 +326,7 @@ export const AuthSyncModal: React.FC<Props> = ({
 
           {!loadingProfiles && profiles.length > 0 && !hasExtractor && (
             <div className="mt-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              未检测到 <code className="font-mono">divebell</code> / <code className="font-mono">bytedbrowser</code> CLI，请使用下方导入文件或内置登录窗口
+              {t.noExtractorHint}
             </div>
           )}
         </div>
@@ -343,12 +344,12 @@ export const AuthSyncModal: React.FC<Props> = ({
         >
           <div className="min-w-0">
             <div className="text-[12px] font-medium" style={{ color: 'var(--text-primary)' }}>
-              主动导入 storageState.json
+              {t.importStateTitle}
             </div>
             <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
               {authState.mode === 'state-file' && authState.stateFilePath
                 ? authState.stateFilePath
-                : '兼容 Playwright / Divebell / bytedbrowser 导出文件'}
+                : t.importStateDesc}
             </div>
           </div>
           <button
@@ -364,7 +365,7 @@ export const AuthSyncModal: React.FC<Props> = ({
             }}
           >
             <FileJson className="h-3.5 w-3.5" />
-            <span>{importingFile ? '导入中…' : '选择文件'}</span>
+            <span>{importingFile ? t.importingBtn : t.chooseFile}</span>
           </button>
         </div>
 
@@ -386,7 +387,7 @@ export const AuthSyncModal: React.FC<Props> = ({
             }}
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            内置窗口登录
+            {t.openLoginWindow}
           </button>
           <button
             type="button"
@@ -401,7 +402,7 @@ export const AuthSyncModal: React.FC<Props> = ({
             }}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${syncingWindow ? 'animate-spin' : ''}`} />
-            同步窗口 Cookie
+            {t.syncWindowCookies}
           </button>
         </div>
 
@@ -417,9 +418,13 @@ export const AuthSyncModal: React.FC<Props> = ({
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
             <div className="min-w-0 font-medium">
               {importRes.profileName
-                ? `已应用 Chrome「${importRes.profileName}」${importRes.fromCache ? '（命中本地缓存）' : ''}：`
-                : '已应用到全部容器：'}
-              {importRes.cookieCount} 条 Cookie · {importRes.localStorageCount} 条 localStorage
+                ? t.appliedChromeMsg(
+                    importRes.profileName,
+                    Boolean(importRes.fromCache),
+                    importRes.cookieCount,
+                    importRes.localStorageCount
+                  )
+                : t.appliedFileMsg(importRes.cookieCount, importRes.localStorageCount)}
             </div>
           </div>
         )}
@@ -434,7 +439,7 @@ export const AuthSyncModal: React.FC<Props> = ({
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
             <div className="min-w-0 font-medium">
-              已同步 {windowSyncRes.syncedCount} 条 Cookie 到全部 {slotIds.length} 个容器
+              {t.syncedWindowMsg(windowSyncRes.syncedCount, slotIds.length)}
             </div>
           </div>
         )}
@@ -449,7 +454,7 @@ export const AuthSyncModal: React.FC<Props> = ({
             }}
           >
             <CheckCircle2 className="h-4 w-4 shrink-0" style={{ color: 'var(--status-success)' }} />
-            <span>已清空全部容器的 Cookie 与 localStorage，当前为纯净匿名环境</span>
+            <span>{t.resetDoneMsg}</span>
           </div>
         )}
 
@@ -475,7 +480,7 @@ export const AuthSyncModal: React.FC<Props> = ({
             type="button"
             disabled={isBusy}
             onClick={() => void handleClearAuth()}
-            title="清空所有容器的 Cookie 和 localStorage，恢复无登录态匿名环境"
+            title={t.resetAuthTip}
             className="jo-pill-btn px-3 py-1.5 text-[11px] font-medium"
             style={{
               backgroundColor:
@@ -487,7 +492,7 @@ export const AuthSyncModal: React.FC<Props> = ({
             }}
           >
             <Trash2 className="h-3 w-3" />
-            <span>{clearing ? '重置中…' : 'Reset（清空登录态）'}</span>
+            <span>{clearing ? t.resettingBtn : t.resetAuthBtn}</span>
           </button>
 
           <button
@@ -500,7 +505,7 @@ export const AuthSyncModal: React.FC<Props> = ({
               color: isBusy ? 'var(--text-muted)' : 'var(--action-on-primary)'
             }}
           >
-            完成
+            {t.done}
           </button>
         </div>
       </div>

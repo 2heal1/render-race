@@ -7,6 +7,7 @@ import {
   Flame,
   Gauge,
   Globe,
+  Languages,
   Monitor,
   Play,
   Plus,
@@ -25,9 +26,10 @@ import type {
   RaceStateEvent,
   SlotConfig,
   SlotMetrics,
+  StopConditionType,
   UrlItem
 } from '../../shared/types'
-import { NETWORK_PRESETS, STOP_CONDITION_OPTIONS } from '../../shared/presets'
+import { useI18n } from './i18n'
 import { formatShortUrl, makeId, normalizeUrlInput } from './utils/format'
 import { RaceViewportCard } from './components/RaceViewportCard'
 import { HeaderEditorModal } from './components/HeaderEditorModal'
@@ -45,7 +47,7 @@ interface PersistedState {
   warmUpFirst: boolean
 }
 
-function createInitialState(): PersistedState {
+function createInitialState(defaultBaseline: string, defaultCanary: string): PersistedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
@@ -71,7 +73,7 @@ function createInitialState(): PersistedState {
     slots: [
       {
         id: makeId('slot'),
-        name: '对照组',
+        name: defaultBaseline,
         urlId: defaultUrlId,
         url: defaultUrl,
         headers: [],
@@ -80,7 +82,7 @@ function createInitialState(): PersistedState {
       },
       {
         id: makeId('slot'),
-        name: '小流量实验组',
+        name: defaultCanary,
         urlId: defaultUrlId,
         url: defaultUrl,
         headers: [
@@ -120,7 +122,12 @@ function createInitialState(): PersistedState {
 }
 
 export const App: React.FC = () => {
-  const initial = useMemo(() => createInitialState(), [])
+  const { locale, t, toggleLocale } = useI18n()
+  const initial = useMemo(
+    () => createInitialState(t.defaultBaselineName, t.defaultCanaryName),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  )
 
   const [urlPool, setUrlPool] = useState<UrlItem[]>(initial.urlPool)
   const [slots, setSlots] = useState<SlotConfig[]>(initial.slots)
@@ -131,20 +138,17 @@ export const App: React.FC = () => {
   const [urlInput, setUrlInput] = useState('')
   const [deckOpen, setDeckOpen] = useState(true)
 
-  // Live runtime telemetry
   const [racePhase, setRacePhase] = useState<RaceStateEvent['phase']>('idle')
   const [metricsMap, setMetricsMap] = useState<Record<string, SlotMetrics>>({})
   const [liveNet, setLiveNet] = useState<LiveNetworkSample | null>(null)
   const [cacheFlash, setCacheFlash] = useState(false)
 
-  // Active modals / popovers
   const [editingHeaderSlotId, setEditingHeaderSlotId] = useState<string | null>(null)
   const [inspectingSlotId, setInspectingSlotId] = useState<string | null>(null)
   const [showNetworkPopover, setShowNetworkPopover] = useState(false)
   const [showStopPopover, setShowStopPopover] = useState(false)
   const [showAuthModal, setShowAuthModal] = useState(false)
 
-  // Persist user configuration locally
   useEffect(() => {
     try {
       const data: PersistedState = { urlPool, slots, globalConfig, warmUpFirst }
@@ -154,7 +158,6 @@ export const App: React.FC = () => {
     }
   }, [urlPool, slots, globalConfig, warmUpFirst])
 
-  // Subscribe to Main Process telemetry & external CLI bridge commands
   useEffect(() => {
     const unsubMetrics = window.renderRace.onSlotMetrics((m) => {
       setMetricsMap((prev) => ({ ...prev, [m.slotId]: m }))
@@ -221,12 +224,11 @@ export const App: React.FC = () => {
 
     if (newItems.length > 0) {
       setUrlPool((prev) => [...prev, ...newItems])
-      // If user currently has no containers, spawn one per newly added URL automatically
       if (slots.length === 0) {
         setSlots(
           newItems.map((item, idx) => ({
             id: makeId('slot'),
-            name: `容器 ${idx + 1}`,
+            name: `${t.slotContainerPrefix} ${idx + 1}`,
             urlId: item.id,
             url: item.url,
             headers: [],
@@ -243,7 +245,10 @@ export const App: React.FC = () => {
     const count = slots.filter((s) => s.url === item.url).length
     const nextSlot: SlotConfig = {
       id: makeId('slot'),
-      name: count === 0 ? `容器 ${slots.length + 1}` : `变体 ${count + 1}`,
+      name:
+        count === 0
+          ? `${t.slotContainerPrefix} ${slots.length + 1}`
+          : `${t.slotVariantPrefix} ${count + 1}`,
       urlId: item.id,
       url: item.url,
       headers: [],
@@ -265,7 +270,7 @@ export const App: React.FC = () => {
     const cloned: SlotConfig = {
       ...source,
       id: makeId('slot'),
-      name: `${source.name} (副本)`,
+      name: `${source.name} (${t.slotCopySuffix})`,
       headers: source.headers.map((h) => ({ ...h, id: makeId('hdr') }))
     }
     setSlots((prev) => {
@@ -309,7 +314,6 @@ export const App: React.FC = () => {
     setTimeout(() => setCacheFlash(false), 900)
   }
 
-  // Compute fastest completed stop time for winner highlight & deltas
   const fastestMs = useMemo(() => {
     let min: number | undefined
     for (const s of slots) {
@@ -323,7 +327,6 @@ export const App: React.FC = () => {
     return min
   }, [slots, metricsMap])
 
-  // Compact label for network pill
   const networkSummary = useMemo(() => {
     if (isRunning && liveNet?.active) {
       const bw =
@@ -331,41 +334,51 @@ export const App: React.FC = () => {
           ? `${(liveNet.downloadKbps / 1000).toFixed(1)}Mbps`
           : liveNet.downloadKbps > 0
             ? `${liveNet.downloadKbps}Kbps`
-            : '不限速'
+            : t.netUnlimitedSpeed
       return `${liveNet.latencyMs}ms · ${bw}`
     }
     const net = globalConfig.network
-    const base =
-      net.preset === 'custom'
-        ? `${net.latencyMs}ms`
-        : NETWORK_PRESETS[net.preset].shortLabel
+    const presetMap = {
+      none: t.netPresetNone,
+      '4g': t.netPreset4g,
+      'fast-3g': t.netPresetFast3g,
+      'slow-3g': t.netPresetSlow3g
+    }
+    const base = net.preset === 'custom' ? `${net.latencyMs}ms` : presetMap[net.preset]
     return net.jitterEnabled ? `${base} · ±${net.jitterPercent}%` : base
-  }, [globalConfig.network, isRunning, liveNet])
+  }, [globalConfig.network, isRunning, liveNet, t])
 
-  // Compact label for stop condition pill
   const stopSummary = useMemo(() => {
     const sc = globalConfig.stopCondition
     if (sc.type === 'selector') {
-      return sc.selector?.trim() ? `元素: ${sc.selector.trim()}` : '元素出现'
+      return sc.selector?.trim()
+        ? `${t.stopReasonElementPrefix}: ${sc.selector.trim()}`
+        : t.stopSelectorShort
     }
-    const found = STOP_CONDITION_OPTIONS.find((o) => o.type === sc.type)
-    return found?.shortLabel || sc.type.toUpperCase()
-  }, [globalConfig.stopCondition])
+    const shortMap: Record<StopConditionType, string> = {
+      fcp: t.stopFcpShort,
+      lcp: t.stopLcpShort,
+      ttfb: t.stopTtfbShort,
+      dcl: t.stopDclShort,
+      load: t.stopLoadShort,
+      selector: t.stopSelectorShort,
+      expression: t.stopExprShort
+    }
+    return shortMap[sc.type] || sc.type.toUpperCase()
+  }, [globalConfig.stopCondition, t])
 
-  // Compact label for global auth / profile pill
   const authSummary = useMemo(() => {
     if (authState.mode === 'chrome-profile') {
       return authState.chromeProfileName || authState.chromeProfile || 'Chrome'
     }
     if (authState.mode === 'state-file') {
-      const base = authState.stateFilePath?.split(/[/\\]/).pop() || 'state.json'
-      return base
+      return authState.stateFilePath?.split(/[/\\]/).pop() || 'state.json'
     }
     if (authState.mode === 'login-window') {
-      return '已同步 Cookie'
+      return t.profileSyncedCookie
     }
-    return 'Profile'
-  }, [authState])
+    return t.profileDefault
+  }, [authState, t])
 
   const editingSlot = editingHeaderSlotId
     ? slots.find((s) => s.id === editingHeaderSlotId) || null
@@ -415,24 +428,23 @@ export const App: React.FC = () => {
             className="text-[13px] font-semibold tracking-tight"
             style={{ color: 'var(--text-primary)' }}
           >
-            Render Race
+            {t.appTitle}
           </span>
 
           <button
             type="button"
-            aria-label={deckOpen ? '收起 URL 池' : '展开 URL 池'}
-            title={deckOpen ? '收起 URL 配置条以扩大渲染画布' : '展开 URL 配置条'}
+            aria-label={deckOpen ? t.toggleUrlDeckOpen : t.toggleUrlDeckClosed}
+            title={deckOpen ? t.toggleUrlDeckTipOpen : t.toggleUrlDeckTipClosed}
             onClick={() => setDeckOpen((v) => !v)}
-            className="jo-btn-icon ml-1 h-7 px-2 gap-1 text-[11px]"
+            className="jo-btn-icon ml-1 h-7 gap-1 px-2 text-[11px]"
           >
             {deckOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             <span>URL ({urlPool.length})</span>
           </button>
         </div>
 
-        {/* Center: Unified Global Controls (Cache / Network Jitter / Stop Condition) */}
+        {/* Center: Unified Global Controls (Cache / Network / Stop / Profile) */}
         <div className="app-no-drag flex items-center gap-2 overflow-x-auto">
-          {/* Cache Segmented Control */}
           <div
             className="inline-flex items-center rounded-full p-0.5"
             style={{
@@ -452,7 +464,7 @@ export const App: React.FC = () => {
                 boxShadow: !globalConfig.allowCache ? '0 1px 2px rgba(0,0,0,0.08)' : 'none'
               }}
             >
-              无缓存
+              {t.noCache}
             </button>
             <button
               type="button"
@@ -466,16 +478,15 @@ export const App: React.FC = () => {
                 boxShadow: globalConfig.allowCache ? '0 1px 2px rgba(0,0,0,0.08)' : 'none'
               }}
             >
-              允许缓存
+              {t.allowCache}
             </button>
           </div>
 
-          {/* Warm-up toggle when allowCache is ON */}
           {globalConfig.allowCache && (
             <button
               type="button"
               onClick={() => setWarmUpFirst((v) => !v)}
-              title="开启后先静默预热一轮各自泳道缓存，再正式同时刷新计时"
+              title={t.warmUpTip}
               className="jo-pill-btn px-2.5 py-1 text-[11px] font-medium"
               style={{
                 backgroundColor: warmUpFirst ? 'var(--status-warning-bg)' : 'var(--surface-pill)',
@@ -484,15 +495,14 @@ export const App: React.FC = () => {
               }}
             >
               <Flame className="h-3 w-3" />
-              <span>预热</span>
+              <span>{t.warmUp}</span>
             </button>
           )}
 
-          {/* Clear All Caches icon button */}
           <button
             type="button"
-            aria-label="清空全部容器缓存"
-            title="清空所有独立容器的浏览器缓存"
+            aria-label={t.clearCachesAria}
+            title={t.clearCachesTip}
             onClick={() => void handleClearCaches()}
             className="jo-btn-icon h-7 w-7"
             style={{
@@ -504,11 +514,10 @@ export const App: React.FC = () => {
 
           <div className="h-4 w-px" style={{ backgroundColor: 'var(--border-hairline)' }} />
 
-          {/* Network & Jitter Pill */}
           <button
             type="button"
             onClick={() => setShowNetworkPopover(true)}
-            title="统一设置弱网与同步网络波动"
+            title={t.networkTip}
             className="jo-pill-btn px-2.5 py-1 text-[11px] font-medium"
             style={{
               backgroundColor:
@@ -531,11 +540,10 @@ export const App: React.FC = () => {
             <span className="font-mono">{networkSummary}</span>
           </button>
 
-          {/* Stop Condition Pill */}
           <button
             type="button"
             onClick={() => setShowStopPopover(true)}
-            title="统一设置计时停止条件 (FCP / LCP / 元素出现等)"
+            title={t.stopTip}
             className="jo-pill-btn max-w-[170px] px-2.5 py-1 text-[11px] font-medium"
             style={{
               backgroundColor: 'var(--surface-pill)',
@@ -544,14 +552,15 @@ export const App: React.FC = () => {
             }}
           >
             <Timer className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-secondary)' }} />
-            <span className="truncate">停: {stopSummary}</span>
+            <span className="truncate">
+              {t.stopPrefix}: {stopSummary}
+            </span>
           </button>
 
-          {/* Global Auth / Profile Pill (applies across all URLs & containers) */}
           <button
             type="button"
             onClick={() => setShowAuthModal(true)}
-            title="全局登录态：选择本机 Chrome Profile 或导入 storageState.json（应用于全部地址和容器）"
+            title={t.profileTip}
             className="jo-pill-btn max-w-[165px] px-2.5 py-1 text-[11px] font-medium"
             style={{
               backgroundColor:
@@ -575,16 +584,12 @@ export const App: React.FC = () => {
           </button>
         </div>
 
-        {/* Right: Viewport Toggle, Primary Run/Stop CTA */}
+        {/* Right: Viewport Toggle, Language Switch, Primary Run/Stop CTA */}
         <div className="app-no-drag flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            aria-label="切换视口宽度"
-            title={
-              globalConfig.viewportMode === 'mobile'
-                ? '当前: 移动端 390px (点击切换自适应)'
-                : '当前: 自适应宽度 (点击切换移动端 390px)'
-            }
+            aria-label={t.viewportAria}
+            title={globalConfig.viewportMode === 'mobile' ? t.viewportMobileTip : t.viewportAutoTip}
             onClick={() =>
               setGlobalConfig((c) => ({
                 ...c,
@@ -600,6 +605,17 @@ export const App: React.FC = () => {
             )}
           </button>
 
+          <button
+            type="button"
+            aria-label={t.langSwitchTip}
+            title={t.langSwitchTip}
+            onClick={toggleLocale}
+            className="jo-btn-icon h-7 gap-1 px-2 text-[11px] font-medium"
+          >
+            <Languages className="h-3.5 w-3.5" />
+            <span className="font-mono text-[10px]">{locale === 'zh' ? '中' : 'EN'}</span>
+          </button>
+
           {isRunning ? (
             <button
               type="button"
@@ -612,7 +628,7 @@ export const App: React.FC = () => {
               }}
             >
               <Square className="h-3 w-3 fill-current" />
-              <span>停止</span>
+              <span>{t.stopRun}</span>
             </button>
           ) : (
             <button
@@ -627,7 +643,7 @@ export const App: React.FC = () => {
               }}
             >
               <Play className="h-3 w-3 fill-current" />
-              <span>开始渲染</span>
+              <span>{t.startRun}</span>
             </button>
           )}
         </div>
@@ -643,7 +659,6 @@ export const App: React.FC = () => {
               borderBottom: '1px solid var(--border-hairline)'
             }}
           >
-            {/* URL Input Shell */}
             <form
               className="jo-input-shell flex w-[340px] shrink-0 items-center gap-2 px-2.5 py-1"
               onSubmit={(e) => {
@@ -656,12 +671,12 @@ export const App: React.FC = () => {
                 type="text"
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="输入网站地址回车添加 (支持空格/换行批量粘贴)"
+                placeholder={t.urlInputPlaceholder}
                 className="jo-bare-input min-w-0 flex-1 font-mono text-[12px]"
               />
               <button
                 type="submit"
-                aria-label="添加 URL"
+                aria-label={t.addUrlAria}
                 disabled={!urlInput.trim()}
                 className="jo-btn-icon h-6 w-6 shrink-0"
               >
@@ -669,7 +684,6 @@ export const App: React.FC = () => {
               </button>
             </form>
 
-            {/* URL Pool Chips — Click any chip to spawn a new render container below */}
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
               {urlPool.map((item) => (
                 <div
@@ -684,7 +698,7 @@ export const App: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleSpawnSlotForUrl(item)}
-                    title={`点击新增一个加载 ${item.url} 的对比容器`}
+                    title={`${t.spawnSlotTip}: ${item.url}`}
                     className="flex min-w-0 items-center gap-1.5 cursor-pointer bg-transparent border-0 p-0 text-left"
                     style={{ color: 'inherit' }}
                   >
@@ -693,7 +707,7 @@ export const App: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    aria-label="从地址池移除"
+                    aria-label={t.removeUrlAria}
                     onClick={() => handleRemoveUrlFromPool(item.id)}
                     className="jo-btn-icon ml-1 h-4 w-4 rounded-full opacity-55 group-hover:opacity-100"
                   >
@@ -704,7 +718,7 @@ export const App: React.FC = () => {
 
               {urlPool.length === 0 && (
                 <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                  先输入一个或多个目标 URL，再点击地址胶囊即可在下方生成对应的渲染容器
+                  {t.urlPoolHint}
                 </span>
               )}
             </div>
@@ -728,10 +742,10 @@ export const App: React.FC = () => {
             </div>
             <div>
               <div className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-                暂无渲染容器
+                {t.emptyTitle}
               </div>
               <div className="mt-1 text-[12px]" style={{ color: 'var(--text-muted)' }}>
-                点击上方任意 URL 胶囊，即可在下方创建独立的对比容器并配置专属 Header
+                {t.emptyDesc}
               </div>
             </div>
             {urlPool.length > 0 && (
@@ -748,7 +762,7 @@ export const App: React.FC = () => {
                 }}
               >
                 <Plus className="h-3.5 w-3.5" />
-                快速生成双容器对照
+                {t.quickSpawnPair}
               </button>
             )}
           </div>
