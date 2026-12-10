@@ -5,28 +5,41 @@ import {
   ExternalLink,
   FileJson,
   Globe,
-  KeyRound,
   Loader2,
   RefreshCw,
+  Trash2,
+  UserRound,
   X
 } from 'lucide-react'
-import type { ChromeProfilesDiscovery, ImportStateResult } from '../../../shared/types'
+import type {
+  ChromeProfilesDiscovery,
+  GlobalAuthState,
+  ImportStateResult
+} from '../../../shared/types'
 
 interface Props {
-  defaultUrl: string
+  allUrls: string[]
   slotIds: string[]
+  authState: GlobalAuthState
+  onChangeAuthState: (next: GlobalAuthState) => void
   onClose: () => void
 }
 
-export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose }) => {
-  const [targetUrl, setTargetUrl] = useState(defaultUrl || 'https://example.com')
+export const AuthSyncModal: React.FC<Props> = ({
+  allUrls,
+  slotIds,
+  authState,
+  onChangeAuthState,
+  onClose
+}) => {
   const [discovery, setDiscovery] = useState<ChromeProfilesDiscovery | null>(null)
-  const [selectedProfile, setSelectedProfile] = useState<string>('')
+  const [selectedProfile, setSelectedProfile] = useState<string>(authState.chromeProfile || '')
   const [loadingProfiles, setLoadingProfiles] = useState(true)
 
   const [importingChrome, setImportingChrome] = useState(false)
   const [importingFile, setImportingFile] = useState(false)
   const [syncingWindow, setSyncingWindow] = useState(false)
+  const [clearing, setClearing] = useState(false)
 
   const [importRes, setImportRes] = useState<ImportStateResult | null>(null)
   const [windowSyncRes, setWindowSyncRes] = useState<{
@@ -34,6 +47,9 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
     domains: string[]
   } | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  const uniqueUrls = Array.from(new Set(allUrls.filter(Boolean)))
+  const primaryUrl = uniqueUrls[0] || 'https://example.com'
 
   useEffect(() => {
     let active = true
@@ -43,8 +59,10 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
       .then((res) => {
         if (!active) return
         setDiscovery(res)
-        const def = res.profiles.find((p) => p.isLastUsed) || res.profiles[0]
-        if (def) setSelectedProfile(def.directory)
+        if (!authState.chromeProfile) {
+          const def = res.profiles.find((p) => p.isLastUsed) || res.profiles[0]
+          if (def) setSelectedProfile(def.directory)
+        }
       })
       .catch((err: unknown) => {
         if (!active) return
@@ -57,21 +75,29 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
     return () => {
       active = false
     }
-  }, [])
+  }, [authState.chromeProfile])
 
-  const handleImportChromeProfile = async () => {
-    if (!selectedProfile || !targetUrl.trim()) return
+  const handleApplyChromeProfile = async (profileDir?: string) => {
+    const targetProfile = profileDir || selectedProfile
+    if (!targetProfile) return
     setErrorMsg(null)
     setImportRes(null)
     setWindowSyncRes(null)
     setImportingChrome(true)
     try {
       const res = await window.renderRace.importChromeProfile(
-        selectedProfile,
-        targetUrl.trim(),
+        targetProfile,
+        uniqueUrls.length > 0 ? uniqueUrls : [primaryUrl],
         slotIds
       )
       setImportRes(res)
+      onChangeAuthState({
+        mode: 'chrome-profile',
+        chromeProfile: res.profileDirectory || targetProfile,
+        chromeProfileName: res.profileName || targetProfile,
+        cookieCount: res.cookieCount,
+        localStorageCount: res.localStorageCount
+      })
     } catch (err: unknown) {
       const e = err as { message?: string }
       setErrorMsg(e?.message || '从 Chrome Profile 导入失败')
@@ -89,6 +115,12 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
       const res = await window.renderRace.importStorageState(slotIds)
       if (!res.canceled) {
         setImportRes(res)
+        onChangeAuthState({
+          mode: 'state-file',
+          stateFilePath: res.filePath,
+          cookieCount: res.cookieCount,
+          localStorageCount: res.localStorageCount
+        })
       }
     } catch (err: unknown) {
       const e = err as { message?: string }
@@ -100,7 +132,7 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
 
   const handleOpenLogin = async () => {
     setErrorMsg(null)
-    await window.renderRace.openAuthWindow(targetUrl)
+    await window.renderRace.openAuthWindow(primaryUrl)
   }
 
   const handleSyncWindow = async () => {
@@ -108,8 +140,12 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
     setImportRes(null)
     setSyncingWindow(true)
     try {
-      const res = await window.renderRace.syncAuthCookies(targetUrl, slotIds)
+      const res = await window.renderRace.syncAuthCookies(primaryUrl, slotIds)
       setWindowSyncRes(res)
+      onChangeAuthState({
+        mode: 'login-window',
+        cookieCount: res.syncedCount
+      })
     } catch (err: unknown) {
       const e = err as { message?: string }
       setErrorMsg(e?.message || '同步失败')
@@ -118,15 +154,27 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
     }
   }
 
+  const handleClearAuth = async () => {
+    setErrorMsg(null)
+    setClearing(true)
+    try {
+      await window.renderRace.clearAuthState(slotIds)
+      setImportRes(null)
+      setWindowSyncRes(null)
+      onChangeAuthState({ mode: 'none' })
+    } finally {
+      setClearing(false)
+    }
+  }
+
   const profiles = discovery?.profiles || []
   const hasExtractor = Boolean(discovery?.extractor)
-  const canImportChrome =
-    !importingChrome && hasExtractor && Boolean(selectedProfile) && slotIds.length > 0 && Boolean(targetUrl.trim())
+  const canApplyChrome = !importingChrome && hasExtractor && Boolean(selectedProfile) && slotIds.length > 0
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'var(--glass-backdrop)', backdropFilter: 'blur(6px)' }}
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 p-4"
+      style={{ backgroundColor: 'var(--glass-backdrop)', backdropFilter: 'blur(4px)' }}
       onClick={onClose}
     >
       <div
@@ -134,42 +182,31 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4" style={{ color: 'var(--text-secondary)' }} />
-            <h3 className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-              登录态同步与导入
-            </h3>
+            <UserRound className="h-4 w-4" style={{ color: 'var(--text-secondary)' }} />
+            <div>
+              <h3 className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                全局登录态 · Profile
+              </h3>
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                统一应用于全部 {uniqueUrls.length || 1} 个地址与 {slotIds.length} 个容器（新增容器自动继承）
+              </p>
+            </div>
           </div>
           <button
             type="button"
             aria-label="关闭"
             onClick={onClose}
-            className="jo-btn-icon h-7 w-7"
+            className="jo-btn-icon h-7 w-7 shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Target URL Input (shared by Chrome Profile import & built-in login window) */}
-        <div className="mt-3.5">
-          <label className="mb-1 block text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
-            目标页面地址
-          </label>
-          <div className="jo-input-shell px-3 py-1.5">
-            <input
-              type="text"
-              value={targetUrl}
-              onChange={(e) => setTargetUrl(e.target.value)}
-              placeholder="https://..."
-              className="jo-bare-input w-full font-mono text-[12px]"
-            />
-          </div>
-        </div>
-
-        {/* Section 1: Auto-discovered Local Chrome Profiles */}
+        {/* Section 1: Local Chrome Profile Picker */}
         <div
-          className="mt-3.5 rounded-[14px] p-3"
+          className="mt-4 rounded-[14px] p-3"
           style={{
             backgroundColor: 'var(--surface-pill)',
             border: '1px solid var(--border-hairline)'
@@ -179,7 +216,7 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
             <div className="flex items-center gap-1.5">
               <Globe className="h-3.5 w-3.5" style={{ color: 'var(--text-secondary)' }} />
               <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-                复用本机 Chrome Profile
+                本机 Chrome Profile
               </span>
               {discovery?.extractor && (
                 <span
@@ -189,19 +226,19 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
                     color: 'var(--text-muted)'
                   }}
                 >
-                  via {discovery.extractor}
+                  {discovery.extractor}
                 </span>
               )}
             </div>
 
             <button
               type="button"
-              disabled={!canImportChrome}
-              onClick={handleImportChromeProfile}
+              disabled={!canApplyChrome}
+              onClick={() => void handleApplyChromeProfile()}
               className="jo-pill-btn shrink-0 px-3 py-1 text-[11px] font-medium"
               style={{
-                backgroundColor: canImportChrome ? 'var(--action-primary)' : 'var(--surface-hover)',
-                color: canImportChrome ? 'var(--action-on-primary)' : 'var(--text-muted)'
+                backgroundColor: canApplyChrome ? 'var(--action-primary)' : 'var(--surface-hover)',
+                color: canApplyChrome ? 'var(--action-on-primary)' : 'var(--text-muted)'
               }}
             >
               {importingChrome ? (
@@ -210,7 +247,7 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
                   <span>提取中…</span>
                 </>
               ) : (
-                <span>一键导入 ({slotIds.length})</span>
+                <span>应用到全部容器</span>
               )}
             </button>
           </div>
@@ -228,6 +265,8 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {profiles.map((p) => {
                 const active = selectedProfile === p.directory
+                const isApplied =
+                  authState.mode === 'chrome-profile' && authState.chromeProfile === p.directory
                 return (
                   <button
                     key={p.directory}
@@ -238,16 +277,24 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
                     style={{
                       backgroundColor: active ? 'var(--surface-selected)' : 'var(--surface-canvas)',
                       color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-                      border: active
-                        ? '1px solid var(--border-strong)'
-                        : '1px solid var(--border-hairline)'
+                      border: isApplied
+                        ? '1px solid var(--status-success)'
+                        : active
+                          ? '1px solid var(--border-strong)'
+                          : '1px solid var(--border-hairline)'
                     }}
                   >
+                    {isApplied && (
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: 'var(--status-success)' }}
+                      />
+                    )}
                     <span>{p.name}</span>
                     <span className="font-mono text-[10px] opacity-60">{p.directory}</span>
                     {p.isLastUsed && (
                       <span
-                        className="rounded-full px-1.5 py-0.2 text-[9px] font-semibold"
+                        className="rounded-full px-1.5 text-[9px] font-semibold"
                         style={{
                           backgroundColor: 'var(--status-success-bg)',
                           color: 'var(--status-success)'
@@ -264,7 +311,7 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
 
           {!loadingProfiles && profiles.length > 0 && !hasExtractor && (
             <div className="mt-2 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              未检测到 <code className="font-mono">divebell</code> / <code className="font-mono">bytedbrowser</code> CLI，请使用下方导入或内置登录窗口
+              未检测到 <code className="font-mono">divebell</code> / <code className="font-mono">bytedbrowser</code> CLI，请使用下方导入文件或内置登录窗口
             </div>
           )}
         </div>
@@ -274,15 +321,20 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
           className="mt-3 flex items-center justify-between gap-3 rounded-[12px] px-3 py-2.5"
           style={{
             backgroundColor: 'var(--surface-pill)',
-            border: '1px solid var(--border-hairline)'
+            border:
+              authState.mode === 'state-file'
+                ? '1px solid var(--status-success)'
+                : '1px solid var(--border-hairline)'
           }}
         >
           <div className="min-w-0">
             <div className="text-[12px] font-medium" style={{ color: 'var(--text-primary)' }}>
-              导入 storageState.json
+              主动导入 storageState.json
             </div>
-            <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              Playwright / Divebell 导出格式（Cookie + localStorage）
+            <div className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              {authState.mode === 'state-file' && authState.stateFilePath
+                ? authState.stateFilePath
+                : '兼容 Playwright / Divebell / bytedbrowser 导出文件'}
             </div>
           </div>
           <button
@@ -309,7 +361,7 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
           <button
             type="button"
             onClick={handleOpenLogin}
-            className="jo-pill-btn flex-1 py-1.5 text-[12px] font-medium"
+            className="jo-pill-btn flex-1 py-1.5 text-[11px] font-medium"
             style={{
               backgroundColor: 'var(--surface-pill)',
               color: 'var(--text-secondary)',
@@ -317,13 +369,13 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
             }}
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            打开内置登录窗口
+            内置窗口登录
           </button>
           <button
             type="button"
             disabled={syncingWindow || slotIds.length === 0}
             onClick={handleSyncWindow}
-            className="jo-pill-btn flex-1 py-1.5 text-[12px] font-medium"
+            className="jo-pill-btn flex-1 py-1.5 text-[11px] font-medium"
             style={{
               backgroundColor: 'var(--surface-pill)',
               color: 'var(--text-secondary)',
@@ -331,61 +383,47 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
             }}
           >
             <RefreshCw className={`h-3.5 w-3.5 ${syncingWindow ? 'animate-spin' : ''}`} />
-            同步登录窗口 Cookie
+            同步窗口 Cookie
           </button>
         </div>
 
-        {/* Status Feedback */}
+        {/* Feedback */}
         {importRes && (
           <div
-            className="mt-3 flex items-start gap-2 rounded-[12px] p-3 text-[12px]"
+            className="mt-3 flex items-start gap-2 rounded-[12px] p-2.5 text-[12px]"
             style={{
               backgroundColor: 'var(--status-success-bg)',
               color: 'var(--status-success)'
             }}
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-            <div className="min-w-0">
-              <div className="font-medium">
-                {importRes.profileName
-                  ? `已从 Chrome「${importRes.profileName}」导入 `
-                  : '已导入 '}
-                {importRes.cookieCount} 条 Cookie · {importRes.localStorageCount} 条 localStorage
-              </div>
-              {importRes.filePath && (
-                <div className="mt-0.5 truncate font-mono text-[10px] opacity-80">
-                  {importRes.filePath}
-                </div>
-              )}
+            <div className="min-w-0 font-medium">
+              {importRes.profileName
+                ? `已将 Chrome「${importRes.profileName}」应用到全部容器：`
+                : '已应用到全部容器：'}
+              {importRes.cookieCount} 条 Cookie · {importRes.localStorageCount} 条 localStorage
             </div>
           </div>
         )}
 
         {windowSyncRes && (
           <div
-            className="mt-3 flex items-start gap-2 rounded-[12px] p-3 text-[12px]"
+            className="mt-3 flex items-start gap-2 rounded-[12px] p-2.5 text-[12px]"
             style={{
               backgroundColor: 'var(--status-success-bg)',
               color: 'var(--status-success)'
             }}
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-            <div className="min-w-0">
-              <div className="font-medium">
-                已同步 {windowSyncRes.syncedCount} 条 Cookie 到 {slotIds.length} 个独立容器
-              </div>
-              {windowSyncRes.domains.length > 0 && (
-                <div className="mt-0.5 truncate text-[11px] opacity-85">
-                  域名: {windowSyncRes.domains.join(', ')}
-                </div>
-              )}
+            <div className="min-w-0 font-medium">
+              已同步 {windowSyncRes.syncedCount} 条 Cookie 到全部 {slotIds.length} 个容器
             </div>
           </div>
         )}
 
         {errorMsg && (
           <div
-            className="mt-3 flex items-start gap-2 rounded-[12px] p-3 text-[12px]"
+            className="mt-3 flex items-start gap-2 rounded-[12px] p-2.5 text-[12px]"
             style={{
               backgroundColor: 'var(--status-danger-bg)',
               color: 'var(--status-danger)'
@@ -395,6 +433,44 @@ export const AuthSyncModal: React.FC<Props> = ({ defaultUrl, slotIds, onClose })
             <span className="min-w-0 break-all">{errorMsg}</span>
           </div>
         )}
+
+        {/* Footer */}
+        <div
+          className="mt-4 flex items-center justify-between pt-3"
+          style={{ borderTop: '1px solid var(--border-hairline)' }}
+        >
+          {authState.mode !== 'none' ? (
+            <button
+              type="button"
+              disabled={clearing}
+              onClick={() => void handleClearAuth()}
+              className="jo-pill-btn px-3 py-1 text-[11px] font-medium"
+              style={{
+                backgroundColor: 'var(--status-danger-bg)',
+                color: 'var(--status-danger)'
+              }}
+            >
+              <Trash2 className="h-3 w-3" />
+              <span>{clearing ? '清除中…' : '清除登录态 (恢复匿名)'}</span>
+            </button>
+          ) : (
+            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              当前为无登录态匿名环境
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="jo-pill-btn px-4 py-1.5 text-[12px] font-medium"
+            style={{
+              backgroundColor: 'var(--action-primary)',
+              color: 'var(--action-on-primary)'
+            }}
+          >
+            完成
+          </button>
+        </div>
       </div>
     </div>
   )

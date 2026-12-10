@@ -11,6 +11,7 @@ import type {
   SlotConfig,
   SlotMetrics,
   StartRacePayload,
+  StorageStateCookie,
   VariantResultSummary
 } from '../shared/types'
 import { NetworkJitterEngine } from './NetworkJitterEngine'
@@ -43,6 +44,7 @@ export class RaceCoordinator {
   private getMainWindow: () => BrowserWindow | null
 
   private lastRunSummary: RunSummaryResult | null = null
+  private activeCookies: StorageStateCookie[] = []
   private activeLocalStorageScript: string | null = null
   private runCompletionWaiters = new Map<string, Array<(summary: RunSummaryResult) => void>>()
   private slotRegisterListeners = new Set<() => void>()
@@ -68,6 +70,9 @@ export class RaceCoordinator {
       )
       if (this.activeLocalStorageScript) {
         ctrl.setLocalStorageInitScript(this.activeLocalStorageScript)
+      }
+      if (this.activeCookies.length > 0) {
+        void applyCookiesToSlotSessions(this.activeCookies, [slotId])
       }
       this.controllers.set(slotId, ctrl)
     }
@@ -412,6 +417,7 @@ export class RaceCoordinator {
     const appliedCookies = await applyCookiesToSlotSessions(parsed.cookies, slotIds)
     const lsScript = buildLocalStorageInitScript(parsed.originLocalStorage)
 
+    this.activeCookies = parsed.cookies
     this.activeLocalStorageScript = lsScript
     for (const ctrl of this.controllers.values()) {
       ctrl.setLocalStorageInitScript(lsScript)
@@ -426,10 +432,10 @@ export class RaceCoordinator {
 
   async importChromeProfile(
     profile: string,
-    targetUrl: string,
+    targetUrls: string[],
     slotIds: string[]
   ): Promise<ImportStateResult> {
-    const extracted = await extractStorageStateFromChromeProfile(profile, targetUrl)
+    const extracted = await extractStorageStateFromChromeProfile(profile, targetUrls)
     try {
       const imported = await this.importStorageState(slotIds, extracted.stateFilePath)
       return {
@@ -441,6 +447,21 @@ export class RaceCoordinator {
     } finally {
       extracted.cleanup()
     }
+  }
+
+  async clearAuthState(slotIds: string[]): Promise<void> {
+    this.activeCookies = []
+    this.activeLocalStorageScript = null
+    for (const ctrl of this.controllers.values()) {
+      ctrl.setLocalStorageInitScript(null)
+    }
+    const allIds = Array.from(new Set([...slotIds, ...this.controllers.keys()]))
+    await Promise.allSettled(
+      allIds.map(async (id) => {
+        const ses = session.fromPartition(`persist:slot-${id}`)
+        await ses.clearStorageData({ storages: ['cookies', 'localstorage'] })
+      })
+    )
   }
 
   dispose(): void {

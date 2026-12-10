@@ -156,10 +156,14 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(
     'race:import-chrome-profile',
-    async (_event, profile: string, targetUrl: string, slotIds: string[]) => {
-      return coordinator.importChromeProfile(profile, targetUrl, slotIds)
+    async (_event, profile: string, targetUrls: string[], slotIds: string[]) => {
+      return coordinator.importChromeProfile(profile, targetUrls, slotIds)
     }
   )
+
+  ipcMain.handle('race:clear-auth-state', async (_event, slotIds: string[]) => {
+    await coordinator.clearAuthState(slotIds)
+  })
 }
 
 app.whenReady().then(() => {

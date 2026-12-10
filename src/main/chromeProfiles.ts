@@ -184,7 +184,7 @@ export function discoverChromeProfiles(): ChromeProfilesDiscovery {
 
 export async function extractStorageStateFromChromeProfile(
   profileQuery: string,
-  targetUrl: string
+  targetUrls: string[]
 ): Promise<{
   stateFilePath: string
   profile: ChromeProfileInfo
@@ -220,9 +220,26 @@ export async function extractStorageStateFromChromeProfile(
     throw new Error(`未找到匹配的 Chrome Profile "${profileQuery}"，可用: ${available}`)
   }
 
-  const normalizedUrl = /^https?:\/\//i.test(targetUrl.trim())
-    ? targetUrl.trim()
-    : `https://${targetUrl.trim()}`
+  // Normalize and deduplicate URLs across all slots/pool so auth applies to every URL
+  const normalizedList: string[] = []
+  const seenOrigins = new Set<string>()
+  for (const raw of targetUrls) {
+    const trimmed = String(raw || '').trim()
+    if (!trimmed) continue
+    const norm = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+    try {
+      const origin = new URL(norm).origin
+      if (!seenOrigins.has(origin)) {
+        seenOrigins.add(origin)
+        normalizedList.push(norm)
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+
+  const primaryUrl = normalizedList[0] || 'https://example.com'
+  const extraUrls = normalizedList.slice(1)
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-race-chrome-sync-'))
   const stateFilePath = path.join(tmpDir, 'state.json')
@@ -241,7 +258,7 @@ export async function extractStorageStateFromChromeProfile(
     await runCli(
       [
         'open',
-        normalizedUrl,
+        primaryUrl,
         '--profile',
         selected.directory,
         '--no-bridge',
@@ -254,7 +271,11 @@ export async function extractStorageStateFromChromeProfile(
       35000
     )
 
-    await runCli(['state', 'save', stateFilePath, '--url', normalizedUrl], 20000)
+    const saveArgs = ['state', 'save', stateFilePath, '--url', primaryUrl]
+    for (const extra of extraUrls) {
+      saveArgs.push('--include-url', extra)
+    }
+    await runCli(saveArgs, 20000)
 
     if (!fs.existsSync(stateFilePath)) {
       throw new Error('未能从 Chrome Profile 导出登录态文件')

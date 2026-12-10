@@ -7,16 +7,17 @@ import {
   Flame,
   Gauge,
   Globe,
-  KeyRound,
   Monitor,
   Play,
   Plus,
   Smartphone,
   Square,
   Timer,
+  UserRound,
   X
 } from 'lucide-react'
 import type {
+  GlobalAuthState,
   GlobalRaceConfig,
   HeaderEntry,
   HeaderScope,
@@ -125,6 +126,7 @@ export const App: React.FC = () => {
   const [slots, setSlots] = useState<SlotConfig[]>(initial.slots)
   const [globalConfig, setGlobalConfig] = useState<GlobalRaceConfig>(initial.globalConfig)
   const [warmUpFirst, setWarmUpFirst] = useState<boolean>(initial.warmUpFirst)
+  const [authState, setAuthState] = useState<GlobalAuthState>({ mode: 'none' })
 
   const [urlInput, setUrlInput] = useState('')
   const [deckOpen, setDeckOpen] = useState(true)
@@ -168,6 +170,18 @@ export const App: React.FC = () => {
       setSlots(cfg.slots)
       setGlobalConfig(cfg.globalConfig)
       setWarmUpFirst(Boolean(cfg.warmUpFirst))
+      if (cfg.chromeProfile) {
+        setAuthState({
+          mode: 'chrome-profile',
+          chromeProfile: cfg.chromeProfile,
+          chromeProfileName: cfg.chromeProfile
+        })
+      } else if (cfg.stateFilePath) {
+        setAuthState({
+          mode: 'state-file',
+          stateFilePath: cfg.stateFilePath
+        })
+      }
       setMetricsMap({})
       setEditingHeaderSlotId(null)
       setInspectingSlotId(null)
@@ -337,6 +351,21 @@ export const App: React.FC = () => {
     const found = STOP_CONDITION_OPTIONS.find((o) => o.type === sc.type)
     return found?.shortLabel || sc.type.toUpperCase()
   }, [globalConfig.stopCondition])
+
+  // Compact label for global auth / profile pill
+  const authSummary = useMemo(() => {
+    if (authState.mode === 'chrome-profile') {
+      return authState.chromeProfileName || authState.chromeProfile || 'Chrome'
+    }
+    if (authState.mode === 'state-file') {
+      const base = authState.stateFilePath?.split(/[/\\]/).pop() || 'state.json'
+      return base
+    }
+    if (authState.mode === 'login-window') {
+      return '已同步 Cookie'
+    }
+    return 'Profile'
+  }, [authState])
 
   const editingSlot = editingHeaderSlotId
     ? slots.find((s) => s.id === editingHeaderSlotId) || null
@@ -517,9 +546,36 @@ export const App: React.FC = () => {
             <Timer className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-secondary)' }} />
             <span className="truncate">停: {stopSummary}</span>
           </button>
+
+          {/* Global Auth / Profile Pill (applies across all URLs & containers) */}
+          <button
+            type="button"
+            onClick={() => setShowAuthModal(true)}
+            title="全局登录态：选择本机 Chrome Profile 或导入 storageState.json（应用于全部地址和容器）"
+            className="jo-pill-btn max-w-[165px] px-2.5 py-1 text-[11px] font-medium"
+            style={{
+              backgroundColor:
+                authState.mode !== 'none' ? 'var(--surface-selected)' : 'var(--surface-pill)',
+              color: authState.mode !== 'none' ? 'var(--text-primary)' : 'var(--text-secondary)',
+              border:
+                authState.mode !== 'none'
+                  ? '1px solid var(--border-control)'
+                  : '1px solid var(--border-hairline)'
+            }}
+          >
+            {authState.mode !== 'none' ? (
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: 'var(--status-success)' }}
+              />
+            ) : (
+              <UserRound className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--text-secondary)' }} />
+            )}
+            <span className="truncate">{authSummary}</span>
+          </button>
         </div>
 
-        {/* Right: Viewport Toggle, Auth Sync, Primary Run/Stop CTA */}
+        {/* Right: Viewport Toggle, Primary Run/Stop CTA */}
         <div className="app-no-drag flex shrink-0 items-center gap-1.5">
           <button
             type="button"
@@ -542,16 +598,6 @@ export const App: React.FC = () => {
             ) : (
               <Monitor className="h-3.5 w-3.5" />
             )}
-          </button>
-
-          <button
-            type="button"
-            aria-label="登录态同步"
-            title="打开登录窗口并将 Cookie 一键同步给所有容器"
-            onClick={() => setShowAuthModal(true)}
-            className="jo-btn-icon h-7 w-7"
-          >
-            <KeyRound className="h-3.5 w-3.5" />
           </button>
 
           {isRunning ? (
@@ -755,8 +801,10 @@ export const App: React.FC = () => {
 
       {showAuthModal && (
         <AuthSyncModal
-          defaultUrl={slots[0]?.url || urlPool[0]?.url || ''}
+          allUrls={[...slots.map((s) => s.url), ...urlPool.map((u) => u.url)]}
           slotIds={slots.map((s) => s.id)}
+          authState={authState}
+          onChangeAuthState={setAuthState}
           onClose={() => setShowAuthModal(false)}
         />
       )}

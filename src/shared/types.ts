@@ -54,6 +54,15 @@ export interface NetworkConfig {
 
 export type ViewportMode = 'auto' | 'mobile' | 'desktop'
 
+export interface GlobalAuthState {
+  mode: 'none' | 'chrome-profile' | 'state-file' | 'login-window'
+  chromeProfile?: string
+  chromeProfileName?: string
+  stateFilePath?: string
+  cookieCount?: number
+  localStorageCount?: number
+}
+
 export interface GlobalRaceConfig {
   allowCache: boolean
   network: NetworkConfig
@@ -231,9 +240,10 @@ export interface RenderRaceApi {
   listChromeProfiles: () => Promise<ChromeProfilesDiscovery>
   importChromeProfile: (
     profile: string,
-    targetUrl: string,
+    targetUrls: string[],
     slotIds: string[]
   ) => Promise<ImportStateResult>
+  clearAuthState: (slotIds: string[]) => Promise<void>
   onSlotMetrics: (cb: (metrics: SlotMetrics) => void) => () => void
   onNetworkSample: (cb: (sample: LiveNetworkSample) => void) => () => void
   onRaceState: (cb: (state: RaceStateEvent) => void) => () => void

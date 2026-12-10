@@ -32,8 +32,10 @@ const api: RenderRaceApi = {
 
   listChromeProfiles: () => ipcRenderer.invoke('race:list-chrome-profiles'),
 
-  importChromeProfile: (profile: string, targetUrl: string, slotIds: string[]) =>
-    ipcRenderer.invoke('race:import-chrome-profile', profile, targetUrl, slotIds),
+  importChromeProfile: (profile: string, targetUrls: string[], slotIds: string[]) =>
+    ipcRenderer.invoke('race:import-chrome-profile', profile, targetUrls, slotIds),
+
+  clearAuthState: (slotIds: string[]) => ipcRenderer.invoke('race:clear-auth-state', slotIds),
 
   onSlotMetrics: (cb) => {
     const listener = (_event: Electron.IpcRendererEvent, data: SlotMetrics) => cb(data)

@@ -167,10 +167,13 @@ export class ControlServer {
         let stateImported: unknown = undefined
         const slotIds = body.slots.filter((s) => s.enabled).map((s) => s.id)
         if (body.chromeProfile) {
-          const targetUrl = body.slots[0]?.url || body.urlPool[0]?.url || 'https://example.com'
+          const allUrls = [
+            ...body.slots.map((s) => s.url),
+            ...body.urlPool.map((u) => u.url)
+          ].filter(Boolean)
           stateImported = await this.opts.coordinator.importChromeProfile(
             body.chromeProfile,
-            targetUrl,
+            allUrls,
             slotIds
           )
         } else if (body.stateFilePath) {
@@ -216,8 +219,11 @@ export class ControlServer {
 
         const slotIds = config.slots.filter((s) => s.enabled).map((s) => s.id)
         if (config.chromeProfile) {
-          const targetUrl = config.slots[0]?.url || config.urlPool[0]?.url || 'https://example.com'
-          await this.opts.coordinator.importChromeProfile(config.chromeProfile, targetUrl, slotIds)
+          const allUrls = [
+            ...config.slots.map((s) => s.url),
+            ...config.urlPool.map((u) => u.url)
+          ].filter(Boolean)
+          await this.opts.coordinator.importChromeProfile(config.chromeProfile, allUrls, slotIds)
         } else if (config.stateFilePath) {
           await this.opts.coordinator.importStorageState(slotIds, config.stateFilePath)
         }
