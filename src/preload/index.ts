@@ -1,0 +1,48 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type {
+  LiveNetworkSample,
+  RaceStateEvent,
+  RenderRaceApi,
+  SlotMetrics,
+  StartRacePayload
+} from '../shared/types'
+
+const api: RenderRaceApi = {
+  registerSlot: (slotId, webContentsId, partition) =>
+    ipcRenderer.invoke('race:register-slot', slotId, webContentsId, partition),
+
+  unregisterSlot: (slotId) => ipcRenderer.invoke('race:unregister-slot', slotId),
+
+  startRace: (payload: StartRacePayload) => ipcRenderer.invoke('race:start', payload),
+
+  stopRace: () => ipcRenderer.invoke('race:stop'),
+
+  clearAllCaches: (slotIds: string[]) => ipcRenderer.invoke('race:clear-caches', slotIds),
+
+  openDevTools: (slotId: string) => ipcRenderer.invoke('race:open-devtools', slotId),
+
+  openAuthWindow: (initialUrl?: string) => ipcRenderer.invoke('race:open-auth-window', initialUrl),
+
+  syncAuthCookies: (targetUrl: string, slotIds: string[]) =>
+    ipcRenderer.invoke('race:sync-auth-cookies', targetUrl, slotIds),
+
+  onSlotMetrics: (cb) => {
+    const listener = (_event: Electron.IpcRendererEvent, data: SlotMetrics) => cb(data)
+    ipcRenderer.on('race:slot-metrics', listener)
+    return () => ipcRenderer.removeListener('race:slot-metrics', listener)
+  },
+
+  onNetworkSample: (cb) => {
+    const listener = (_event: Electron.IpcRendererEvent, data: LiveNetworkSample) => cb(data)
+    ipcRenderer.on('race:network-sample', listener)
+    return () => ipcRenderer.removeListener('race:network-sample', listener)
+  },
+
+  onRaceState: (cb) => {
+    const listener = (_event: Electron.IpcRendererEvent, data: RaceStateEvent) => cb(data)
+    ipcRenderer.on('race:state', listener)
+    return () => ipcRenderer.removeListener('race:state', listener)
+  }
+}
+
+contextBridge.exposeInMainWorld('renderRace', api)
