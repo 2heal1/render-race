@@ -10,6 +10,10 @@ const PROFILE_CACHE_DIR = path.join(os.homedir(), '.render-race', 'profile-cache
 const PROFILE_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000 // 24 hours
 
 export function resolveChromeUserDataDir(): string | null {
+  const override = process.env.RENDER_RACE_CHROME_USER_DATA_DIR?.trim()
+  if (override) {
+    return fs.existsSync(override) ? override : null
+  }
   const home = os.homedir()
   if (process.platform === 'darwin') {
     const dir = path.join(home, 'Library', 'Application Support', 'Google', 'Chrome')
